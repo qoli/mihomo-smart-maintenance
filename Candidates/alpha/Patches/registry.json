@@ -1,0 +1,28 @@
+{
+  "0004-preserve-dns-mapped-tcp-destination.patch": {
+    "origin_commit": "ab65458476de55da11da87e86586de9fee579cc8",
+    "purpose": "規則仍可使用域名，TCP 撥號保留已知真實 IP。",
+    "contracts": [
+      "DT-01"
+    ],
+    "retire_when": "上游 TCP 使用等價 Pure 語意，SOCKS wire 回歸通過。",
+    "status": "adapted",
+    "watch_paths": [
+      "tunnel/tunnel.go"
+    ],
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0006-keep-model-updates-scheduled.patch": {
+    "origin_commit": "70b29c87fa7a4ef18378039b5c6568917ebe60a0",
+    "purpose": "啟動模型更新失敗後仍保留排程。",
+    "contracts": [
+      "SC-07"
+    ],
+    "retire_when": "上游啟動失敗及下個排程回歸均通過。",
+    "status": "adapted",
+    "watch_paths": [
+      "component/updater/update_lgbm.go"
+    ],
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  }
+}

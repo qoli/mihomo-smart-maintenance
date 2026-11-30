@@ -1,0 +1,104 @@
+{
+  "SC-01": {
+    "behavior": "新 winner 成功不淘汰既有串流",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "tunnel/statistic",
+      "common/callback"
+    ],
+    "known_limit": "長連線外部 oracle 待新候選驗收；focused 測試不是完整串流驗收。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "not-migrated"
+  },
+  "SC-02": {
+    "behavior": "成功選舉、快取身分、協定及地址家族隔離",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "component/smart",
+      "constant/metadata.go"
+    ],
+    "known_limit": "winner 快取範圍與進行中選舉範圍分開審查。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "not-migrated"
+  },
+  "SC-03": {
+    "behavior": "區分真實傳輸失敗、取消、期限與端點政策",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "component/smart",
+      "common/callback"
+    ],
+    "known_limit": "403/405 可達性不可被新版 response probe 默默改成封鎖。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "not-migrated"
+  },
+  "SC-04": {
+    "behavior": "一般 TLS 保留、影片劣化與 UDP 專屬否決",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "component/smart",
+      "tunnel/statistic",
+      "common/net",
+      "common/callback"
+    ],
+    "known_limit": "UDP association 成功即交付；完全無回包否決不追溯關閉已交付通道。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "not-migrated"
+  },
+  "SC-05": {
+    "behavior": "建連、首次寫讀、關閉與冷卻具有可關聯診斷",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "tunnel/statistic",
+      "common/callback",
+      "common/net"
+    ],
+    "known_limit": "缺乏 first-write 時維持 unobserved，不填假時間。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "not-migrated"
+  },
+  "SC-06": {
+    "behavior": "同筆 TCP DoH 查詢內切換 Smart 備援",
+    "watch_paths": [
+      "dns",
+      "tunnel/dns_dialer.go",
+      "tunnel/dns_smart.go",
+      "adapter/outboundgroup"
+    ],
+    "known_limit": "現有 50 候選離線實驗未成為 checked-in contract test；focused 套件不宣稱已驗證此能力。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "not-migrated"
+  },
+  "SC-07": {
+    "behavior": "模型啟動下載失敗後保留舊模型與更新排程",
+    "watch_paths": [
+      "component/updater",
+      "component/smart/lightgbm"
+    ],
+    "known_limit": "模型格式與新 feature order 需分開驗證。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "adapted"
+  },
+  "DT-01": {
+    "behavior": "DNSMapping/DNSHosts 的 TCP 真實目的 IP 保留",
+    "watch_paths": [
+      "tunnel/tunnel.go",
+      "constant/metadata.go",
+      "adapter/outbound"
+    ],
+    "known_limit": "規則 metadata 與實際撥號 metadata 的責任分開。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "adapted"
+  },
+  "CI-01": {
+    "behavior": "二進制來源、版本、Patch 與資產校驗可追溯",
+    "watch_paths": [
+      ".github/workflows",
+      "go.mod",
+      "go.sum"
+    ],
+    "known_limit": "舊 workflow 凍結於 Distribution；90 組包裝、UPX 及 rolling 尚未遷移驗收。",
+    "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+    "candidate_disposition": "not-migrated"
+  }
+}

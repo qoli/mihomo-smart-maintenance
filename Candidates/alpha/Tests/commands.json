@@ -1,0 +1,88 @@
+{
+  "focused": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./component/updater",
+        "./tunnel",
+        "-run",
+        "^(TestTCPPreservesDNSMappedDestination|TestLgbmUpdaterRetriesOnNextTickAfterStartupDownloadFailure)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "shared": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./component/updater",
+        "./tunnel",
+        "./constant",
+        "./component/resource",
+        "./component/smart/lightgbm",
+        "./adapter/outbound",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "race": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-race",
+        "./component/updater",
+        "./tunnel",
+        "./constant",
+        "./component/resource",
+        "./component/smart/lightgbm",
+        "./adapter/outbound",
+        "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "1"
+      }
+    }
+  ],
+  "full": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./...",
+        "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "./...",
+        "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ]
+}

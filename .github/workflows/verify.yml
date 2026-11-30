@@ -10,6 +10,7 @@ on:
       - 'Tests/**'
       - 'Scripts/**'
       - 'Distribution/**'
+      - 'Candidates/**'
       - '.github/workflows/verify.yml'
   workflow_dispatch:
 
@@ -42,4 +43,31 @@ jobs:
             .runtime/ci/report.json
             .runtime/ci/tests-*/report.json
             .runtime/ci/tests-*/*.log
+          if-no-files-found: error
+
+  alpha-candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: false
+      - run: python3 Scripts/maintain.py --root Candidates/alpha verify
+      - run: python3 Scripts/maintain.py --root Candidates/alpha fetch
+      - run: python3 Scripts/maintain.py --root Candidates/alpha replay --output .runtime/ci-alpha
+      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite focused
+      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite shared
+      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite race
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: partial-alpha-evidence
+          path: |
+            .runtime/ci-alpha/report.json
+            .runtime/ci-alpha/tests-*/report.json
+            .runtime/ci-alpha/tests-*/*.log
           if-no-files-found: error

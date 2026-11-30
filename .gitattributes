@@ -3,6 +3,7 @@
 
 # Unified patch context lines contain intentional trailing spaces.
 /Patches/Mihomo/*.patch -whitespace
+/Candidates/*/Patches/Mihomo/*.patch -whitespace
 
 # Frozen reference: preserve the upstream workflow's original whitespace.
 /Distribution/legacy-build.yml -whitespace

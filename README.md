@@ -1,7 +1,8 @@
 # Mihomo Smart maintenance
 
 面向 `vernesong/mihomo` 的 `Alpha`，以固定上游 SHA、可重播 Patch 與獨立契約測試
-維護 Smart。現階段是既有 fork 的可重現遷移基線；最新候選仍待適配，不能視為新版核心已驗收。
+維護 Smart。root 保留既有 fork 的可重現基線；[Alpha 候選](Candidates/alpha/README.md)
+分階段適配最新直接上游，尚未完成整體 Smart 契約及新版核心驗收。
 
 需要 Python 3.10+、Git；Go 套件驗證與建置另需相容的 Go toolchain。
 

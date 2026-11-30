@@ -31,6 +31,14 @@
 - `Tests/Contracts` 擁有行為回歸，從 Patch 中分離。來源快照只在驗證時注入這些測試。
   退役 Patch 不自動移除測試；上游改變內部介面時，可適配 test access，保留行為斷言。
 
+階段性遷移使用 [Candidates/alpha](../Candidates/alpha/README.md) 的獨立維護副本，
+從 root 以 `Scripts/maintain.py --root Candidates/alpha` 操作。副本擁有自己的 pin、series、
+registry、contract scope、測試及 manifest；root 的歷史基準保持不變。
+其 scope 將所有契約分成 included／pending，兩者不可重疊或遺漏；Patch 不得超出 included。
+verify、重播及測試報告均保存 scope，局部通過不提升 pending 契約或整體 pin。
+分發尚未納入時，副本以 `distribution_reference: null` 明確排除舊分發政策；省略欄位則仍要求
+歷史 `Distribution/legacy-build.yml`。這是明確的候選設定，不是讀檔失敗後的替代行為。
+
 ## 日常變更
 
 一般產品需求先判斷 owning layer。真正必須改 Smart 的需求，先界定可觀察行為、失敗語意、

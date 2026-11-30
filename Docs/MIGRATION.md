@@ -1,6 +1,7 @@
 # 從歷史 fork 遷移至 Patch 維護
 
-狀態：Partial。現有重現工具已建立；最新上游適配、完整分發與產品驗收仍待完成。
+狀態：Partial。第一階段 DT-01／SC-07 的適配及共享回歸已完成；其餘 Smart 契約、
+完整套件問題、分發與產品驗收仍待完成。root 整體 pin 尚未提升。
 
 ## 已建立的基線
 
@@ -24,15 +25,40 @@
 | 階段 | 工作 | 完成條件 |
 |---|---|---|
 | 0 | 保存現版、重現工具、獨立測試與候選失敗證據 | 已建立；精確命令與結果以 run evidence 為準 |
-| 1 | 以最新 vernesong 為乾淨起點，先適配 DT-01、SC-07 | 兩項與共享依賴回歸通過，不提升整體 pin |
+| 1 | 以最新 vernesong 為乾淨起點，先適配 DT-01、SC-07 | 已完成兩項、共享依賴與 race 回歸；完整套件失敗另列，整體 pin 未提升 |
 | 2 | 重建 SC-01／02／03 的整合點與選舉責任 | 長連線、倍率、協定／家族隔離、取消與期限保持契約 |
 | 3 | 適配 SC-04／05／06；利用上游等價觀測，刪除重複實作 | UDP 冷卻、影片、DoH 靜默及 localClash 消費介面通過 |
 | 4 | root-owned 分發、完整驗證及候選採用 | 來源可追溯、適用 suite 及產品選測有證據，才更新 pin |
 
-此表是遷移計畫，不是已執行的上游變更。不要先將 130 個歷史差異機械重放，再用剩下的
+階段 1 已在獨立候選執行，其餘列仍是後續計畫。不要先將歷史差異機械重放，再用剩下的
 測試修整。以最新直接上游為新乾淨基底，只重建仍必要的契約，每次縮小維護面。
-初始工具只能在全部現行 Patch 成功時執行 suite；階段性改進應使用新的候選維護副本，
-它的 pin、series、契約處置與 manifest 必須一起保存，不能暫時刪 Patch 冒充完整通過。
+工具要求所選維護副本的全部 Patch 都成功，才可執行 suite。階段性副本的 pin、series、
+契約處置、included／pending scope 及 manifest 一起保存，不能暫時刪 Patch 冒充完整通過。
+
+## 第一階段結果
+
+實作及重跑入口位於 [Candidates/alpha](../Candidates/alpha/README.md)。該副本鎖定本輪從
+直接上游核對的 SHA，只納入 DT-01／SC-07。root 只更新候選狀態與副本位置，
+其 upstream pin、expected_tree、14 份歷史 Patch 與 10 份測試未改。
+
+- DT-01 仍需要保留。舊 Patch 雖可套用，已從候選重新產生只修改 TCP 撥號入口的最小差異，
+  移除歷史檔尾格式變更。未修正版在 DNSMapping／DNSHosts 的 IPv4／IPv6 四例送出域名；
+  修正後八個 SOCKS wire／echo 案例全數通過，無有效 IP、顯式域名與 Fake-IP 維持域名語意。
+- SC-07 仍需要適配。舊 Patch 因上游格式清理失效；重新產生時只保留原已授權的排程行為。
+  對照版在短回應及無效模型後退出，修正版均保留下一個 tick，舊檔案／載入模型持續有效，
+  合法新模型才寫入並 reload。對照為上游加可注入 ticks 的測試入口，沒有先修復其 return。
+- 兩次乾淨重播得到同一 tree；focused、共享依賴、race，以及 `with_gvisor` 的共享套件通過。
+  維護工具 22 項測試通過，原歷史基準用新工具仍重現相同 tree。
+- 一般 `go test ./...` 未通過：`listener/inbound` 的多項併發／互通案例出現 connection reset
+  等錯誤。首輪失敗保留；單獨 VLESS 子案例對照通過，未改 production code 的同版上游
+  整包亦失敗，有八個相同的頂層項目與相同的 connection reset 類型。兩次失敗清單不完全
+  一致，其餘差異未逐項歸因；不將完整套件改記成功。一般套件先失敗，因此 suite 中第二個
+  完整 `with_gvisor` 命令未執行。
+
+原始證據位於 root `.runtime/stage-1/`：`before-tests.json`、`controls.json`、
+`candidate-001/report.json`、`candidate-001/tests-*/report.json`、`shared-gvisor.json`、
+`legacy-final/report.json`、`tool-tests.log` 及 `inbound-upstream-package.json`。
+全套件通過、Docker 互通、正式 router、CI hosted run 與其他 pending 契約都不由本輪局部結果補齊。
 
 ## 已知需要決策或適配的地方
 

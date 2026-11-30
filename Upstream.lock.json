@@ -25,7 +25,8 @@
   "migration_candidate": {
     "commit": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
     "observed_at": "2026-12-01",
-    "status": "not-adapted"
+    "status": "partially-adapted",
+    "profile": "Candidates/alpha"
   },
   "method_reference": {
     "repository": "https://github.com/qoli/SyncnextHybrid",

@@ -96,6 +96,15 @@ def inputs(root):
     if set(registry) != set(series):
         raise MaintenanceError("patch registry and series disagree")
     contracts = read_json(root / "Contracts/contracts.json")
+    scope = lock.get("scope")
+    if scope is not None:
+        included, pending = set(scope["included_contracts"]), set(scope["pending_contracts"])
+        if (not included or included & pending or included | pending != set(contracts)
+                or len(included) != len(scope["included_contracts"])
+                or len(pending) != len(scope["pending_contracts"])):
+            raise MaintenanceError("candidate scope must classify every contract exactly once")
+        if any(not set(info["contracts"]).issubset(included) for info in registry.values()):
+            raise MaintenanceError("a patch implements a contract outside the candidate scope")
     for name, info in registry.items():
         full_sha(info["origin_commit"])
         if not info["contracts"] or not set(info["contracts"]).issubset(contracts):
@@ -123,8 +132,10 @@ def manifest_files(root, series, overlays):
     names = [
         "Upstream.lock.json", "Patches/Mihomo/series", "Patches/registry.json",
         "Contracts/contracts.json", "Tests/overlays.json", "Tests/commands.json",
-        "Distribution/legacy-build.yml",
     ]
+    distribution = read_json(root / "Upstream.lock.json").get("distribution_reference", "Distribution/legacy-build.yml")
+    if distribution is not None:
+        names.append(distribution)
     names += ["Patches/Mihomo/" + p for p in series]
     names += [p["source"] for p in overlays]
     return sorted(names)
@@ -251,6 +262,7 @@ def replay(root, output, commit=None):
         "schema_version": 1, "started_at": now(), "commit": commit,
         "kind": "locked-baseline" if commit == lock["upstream"]["commit"] else "candidate",
         "baseline_status": lock["reproduction"].get("status", "unspecified"),
+        "contract_scope": lock.get("scope"),
         "manifest_sha256": digest(root / "Patches/manifest.sha256"),
         "runner_sha256": digest(Path(__file__).resolve()),
         "status": "running", "runs": [], "semantic_acceptance": "not_run",
@@ -330,6 +342,7 @@ def test_workspace(root, workspace, suite):
         "suite": suite, "commit": report["commit"], "tree": run_info["tree"],
         "manifest_sha256": report["manifest_sha256"], "started_at": now(),
         "runner_sha256": digest(Path(__file__).resolve()),
+        "contract_scope": report.get("contract_scope"),
         "status": "running", "commands": [], "router_acceptance": "not_run",
     }
     version = f"smart-u{report['commit'][:12]}-p{report['manifest_sha256'][:12]}"
@@ -384,7 +397,7 @@ def main():
     try:
         if args.command == "verify":
             lock, series, _, overlays = verify(root)
-            result = {"status": "verified", "commit": lock["upstream"]["commit"], "patches": len(series), "test_overlays": len(overlays)}
+            result = {"status": "verified", "commit": lock["upstream"]["commit"], "patches": len(series), "test_overlays": len(overlays), "contract_scope": lock.get("scope")}
         elif args.command == "refresh-manifest":
             _, series, _, overlays = inputs(root)
             (root / "Patches/manifest.sha256").write_text(manifest_text(root, series, overlays))

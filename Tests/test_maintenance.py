@@ -190,6 +190,43 @@ class MaintenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(m.MaintenanceError, "full lowercase"):
             m.inputs(self.root)
 
+    def test_partial_candidate_scope_is_recorded_in_replay(self):
+        contracts = m.read_json(self.root / "Contracts/contracts.json")
+        contracts["SC-07"] = {"watch_paths": ["model.go"]}
+        self.save("Contracts/contracts.json", contracts)
+        self.lock["scope"] = {"stage": 1, "included_contracts": ["SC-01"], "pending_contracts": ["SC-07"]}
+        self.save("Upstream.lock.json", self.lock)
+        self.rehash()
+        output = self.root / "partial"
+        m.replay(self.root, output)
+        self.assertEqual(m.read_json(output / "report.json")["contract_scope"], self.lock["scope"])
+
+    def test_partial_candidate_cannot_omit_or_overlap_contracts(self):
+        for included, pending in (([], ["SC-01"]), (["SC-01"], ["SC-01"]), (["unknown"], []), (["SC-01", "SC-01"], [])):
+            with self.subTest(included=included, pending=pending):
+                self.lock["scope"] = {"included_contracts": included, "pending_contracts": pending}
+                self.save("Upstream.lock.json", self.lock)
+                with self.assertRaisesRegex(m.MaintenanceError, "classify every contract"):
+                    m.inputs(self.root)
+
+    def test_patch_outside_candidate_scope_is_rejected(self):
+        contracts = m.read_json(self.root / "Contracts/contracts.json")
+        contracts["SC-07"] = {"watch_paths": ["model.go"]}
+        self.save("Contracts/contracts.json", contracts)
+        self.lock["scope"] = {"included_contracts": ["SC-07"], "pending_contracts": ["SC-01"]}
+        self.save("Upstream.lock.json", self.lock)
+        with self.assertRaisesRegex(m.MaintenanceError, "outside the candidate scope"):
+            m.inputs(self.root)
+
+    def test_distribution_is_excluded_only_when_explicitly_declared(self):
+        (self.root / "Distribution/legacy-build.yml").unlink()
+        with self.assertRaisesRegex(m.MaintenanceError, "missing or unsafe"):
+            self.rehash()
+        self.lock["distribution_reference"] = None
+        self.save("Upstream.lock.json", self.lock)
+        self.rehash()
+        m.verify(self.root)
+
     def test_unlisted_patch_and_registry_drift_are_rejected(self):
         extra = self.root / "Patches/Mihomo/extra.patch"
         extra.write_text("unknown")

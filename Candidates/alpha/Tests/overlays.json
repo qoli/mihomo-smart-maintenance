@@ -1,0 +1,10 @@
+[
+  {
+    "source": "Tests/Contracts/component/updater/update_lgbm_test.go",
+    "destination": "component/updater/update_lgbm_test.go"
+  },
+  {
+    "source": "Tests/Contracts/tunnel/tcp_destination_test.go",
+    "destination": "tunnel/tcp_destination_test.go"
+  }
+]

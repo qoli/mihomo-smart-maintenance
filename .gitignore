@@ -1,5 +1,6 @@
 # Generated source snapshots, object cache, binaries and acceptance evidence.
 /.runtime/
+/Candidates/*/.runtime/
 
 # Python bytecode.
 __pycache__/
