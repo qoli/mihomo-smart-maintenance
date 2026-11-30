@@ -1,0 +1,37 @@
+Origin: https://github.com/qoli/mihomo-Alpha/commit/2aa4c057fe8527e2d3554ae1abf40ff5b112e76c
+Subject: TCP 與 UDP 不共用進行中選舉。
+Contracts: SC-02
+Retire-When: 上游提供等價協定隔離，跨協定並發回歸通過。
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index f132c2b6c1035c2009cacec4e612483d2edaf0c1..7c902517bfdf5fe2c90c7e3696218e91f497850a 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -829,7 +829,7 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 	}
+ 	cacheTarget, cacheASN := smartWinnerCacheScope(metadata, asnNumber)
+ 	state := smartProxySelectionState{
+-		key: smartSelectionFlightKey(s.configName, s.Name(), cacheTarget), cacheTarget: cacheTarget, cacheASN: cacheASN,
++		key: smartSelectionFlightKey(s.configName, s.Name(), cacheTarget, metadata.NetWork), cacheTarget: cacheTarget, cacheASN: cacheASN,
+ 	}
+ 
+ 	if selected := s.selected.Load(); selected != "" {
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index b04470194e21d8dcee9049b75ed934ebda641f00..7d16aea79e5e760117bd95ea6632c1aa6ef29eab 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -68,10 +68,10 @@ type smartSelectionCoordinator struct {
+ 	flights map[string]*smartSelectionFlight
+ }
+ 
+-func smartSelectionFlightKey(config, group, cacheTarget string) string {
+-	// The election uses the same target key as the winner cache even when
+-	// parallel connections resolve different ASN metadata.
+-	return smart.FormatDBKey(config, group, cacheTarget)
++func smartSelectionFlightKey(config, group, cacheTarget string, network C.NetWork) string {
++	// Coalesce requests for the same cache target across ASN changes, but
++	// keep UDP from waiting on an election that can pick a TCP-only winner.
++	return smart.FormatDBKey(config, group, cacheTarget, network.String())
+ }
+ 
+ func (c *smartSelectionCoordinator) begin(key string) (*smartSelectionFlight, bool) {

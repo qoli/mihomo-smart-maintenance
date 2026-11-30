@@ -1,0 +1,644 @@
+Origin: https://github.com/qoli/mihomo-Alpha/commit/48e6b0c316f4ca32f94cd68fdc2235fd0238db12
+Subject: 建立既有 tracker 的持續觀測與分階段 timing。
+Contracts: SC-04, SC-05
+Retire-When: 上游提供等價且不破壞 relay 快路徑的觀測與診斷。
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 631db9516f4fc751c16cffb163dceee1f2366d74..88baa366d61dcdb64ee44fae6d15be5562b1dcb5 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -102,6 +102,7 @@ type Smart struct {
+ 	suppressCount          atomic.Int64
+ 	suppressLast           atomic.Int64
+ 	selectionCoordinator   smartSelectionCoordinator
++	activeMonitor          smartActiveMonitor
+ }
+ 
+ type dialResult struct {
+@@ -174,6 +175,7 @@ func NewSmart(option GroupCommonOption, smartOption SmartOption, emptyFallback C
+ 	}
+ 
+ 	s.InitSmart()
++	s.startActiveConnectionMonitor()
+ 
+ 	return s, nil
+ }
+@@ -524,6 +526,14 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ 	c.AppendToChains(s)
+ 
+ 	start := time.Now()
++	timing := newSmartConnectionTiming(
++		s.Name(),
++		proxy.Name(),
++		metadata.SmartTarget,
++		metadata.WildcardTarget,
++		time.Duration(connectTime)*time.Millisecond,
++		start,
++	)
+ 
+ 	var firstWriteErr atomic.TypedValue[error]
+ 	var firstReadErr atomic.TypedValue[error]
+@@ -531,6 +541,7 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ 
+ 	if N.NeedHandshake(c) {
+ 		c = callback.NewFirstWriteCallBackConn(c, func(err error) {
++			timing.logEvent(timing.firstWriteEvent(time.Now(), err))
+ 			if err != nil {
+ 				firstWriteErr.Store(err)
+ 			}
+@@ -538,21 +549,24 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ 	}
+ 
+ 	c = callback.NewFirstReadCallBackConn(c, func(err error) {
+-		firstReadLatency.Store(time.Since(start).Milliseconds())
++		now := time.Now()
++		firstReadLatency.Store(now.Sub(start).Milliseconds())
++		timing.logEvent(timing.firstReadEvent(now, err))
+ 		if err != nil {
+ 			firstReadErr.Store(err)
+ 		}
+ 	})
++	c = s.monitorActiveConnection(c, proxy, metadata)
+ 
+ 	return s.registerClosureMetricsCallback(
+ 		c, proxy, metadata, connectTime,
+-		&firstReadLatency, &firstReadErr, &firstWriteErr,
++		&firstReadLatency, &firstReadErr, &firstWriteErr, timing,
+ 	)
+ }
+ 
+ func (s *Smart) WrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadata *C.Metadata, connectTime int64) C.PacketConn {
+ 	pc.AppendToChains(s)
+-	
++
+ 	var udpLatency atomic.Int64
+ 
+ 	pc = callback.NewFirstReadCallBackPacketConn(pc, func(latency int64) {
+@@ -642,6 +656,9 @@ func (s *Smart) Proxies() []C.Proxy {
+ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names []string, weights []float64, all []C.Proxy, minCount int, isUDP bool) []C.Proxy {
+ 	blockedNodes := s.store.GetBlockedNodes(s.Name(), s.configName)
+ 	wtFailNodes, _, _, wtBlocked := s.store.GetHostStatus(s.Name(), s.configName, wildcardTarget, s.hostFailLimit, metadata.SmartTarget)
++	activeCooling := func(name string) bool {
++		return s.activeNodeCoolingDown(name, wildcardTarget, time.Now())
++	}
+ 
+ 	var proxyByName map[string]C.Proxy
+ 	if len(names) > 0 {
+@@ -658,7 +675,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names
+ 	for i, name := range names {
+ 		checkNodeUsed[name] = true
+ 		proxy := proxyByName[name]
+-		if proxy == nil || blockedNodes[name] || !proxy.AliveForTestUrl(s.testUrl) || (isUDP && !proxy.SupportUDP()) {
++		if proxy == nil || blockedNodes[name] || activeCooling(name) || !proxy.AliveForTestUrl(s.testUrl) || (isUDP && !proxy.SupportUDP()) {
+ 			continue
+ 		}
+ 		w := 0.0
+@@ -748,6 +765,9 @@ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names
+ 		if blockedNodes[name] {
+ 			continue
+ 		}
++		if activeCooling(name) {
++			continue
++		}
+ 		if !p.AliveForTestUrl(s.testUrl) || (isUDP && !p.SupportUDP()) {
+ 			continue
+ 		}
+@@ -794,6 +814,9 @@ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names
+ 	if len(selected) == 0 {
+ 		fallbackAll := defaultSort(slices.Clone(all))
+ 		for _, p := range fallbackAll {
++			if activeCooling(p.Name()) {
++				continue
++			}
+ 			if (wtFailNodes[p.Name()] == 0 || (wtBlocked && wtFailNodes[p.Name()] != 1)) && p.AliveForTestUrl(s.testUrl) && (!isUDP || p.SupportUDP()) {
+ 				selected = append(selected, p)
+ 			}
+@@ -804,6 +827,9 @@ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names
+ 
+ 		if len(selected) == 0 {
+ 			for _, p := range fallbackAll {
++				if activeCooling(p.Name()) {
++					continue
++				}
+ 				if p.AliveForTestUrl(s.testUrl) {
+ 					selected = append(selected, p)
+ 				}
+@@ -815,6 +841,9 @@ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names
+ 
+ 		if len(selected) == 0 {
+ 			for _, p := range fallbackAll {
++				if activeCooling(p.Name()) {
++					continue
++				}
+ 				selected = append(selected, p)
+ 				if len(selected) >= minCount {
+ 					break
+@@ -1460,11 +1489,11 @@ func (s *Smart) logConnectionStats(err error, record *smart.StatsRecord, metadat
+ 	}
+ 
+ 	log.Debugln("[Smart] Connection status: [%s], Updated weights: (Model: [%s], TCP: [%.4f], UDP: [%.4f], TCP ASN: [%.4f], UDP ASN: [%.4f], Base: [%.4f], Priority: [%.2f]) "+
+-		"For (Group: [%s] - Node: [%s] - Network: [%s] - Address: [%s]) "+
++		"For (ID: [%s] - Group: [%s] - Node: [%s] - Network: [%s] - Address: [%s]) "+
+ 		"- Current: (Connect: [%s], Latency: [%s], LossRate: [%.2f%%], Up: [%s], Down: [%s], Max Up Speed: [%s], Max Down Speed: [%s], Duration: [%s]) "+
+ 		"- History: (Success: [%d], Failure: [%d], EMA Connect: [%s], EMA Latency: [%s], Cumul LossRate: [%.2f%%], Total Up: [%s], Total Down: [%s], Max Up Speed: [%s], Max Down Speed: [%s], Avg Duration: [%s])",
+ 		statusStr, weightSource, record.Weights[smart.WeightTypeTCP], record.Weights[smart.WeightTypeUDP], tcpAsnWeight, udpAsnWeight, baseWeight, priorityFactor,
+-		s.Name(), proxyName, metadata.NetWork.String(), addressDisplay,
++		metadata.UUID, s.Name(), proxyName, metadata.NetWork.String(), addressDisplay,
+ 		formatTimeUnit(float64(connectTime)),
+ 		formatTimeUnit(float64(latency)),
+ 		lossRate*100,
+@@ -1670,7 +1699,7 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 
+ 	// block node for the specific domain/IP (wildcardTarget + SmartTarget two-level records)
+ 	failedBlock := s.markNodeFailure(metadata, proxyName, isDegraded, checked, blockCode)
+-	
++
+ 	if isDegraded || failedBlock {
+ 		s.closeSameConnection(metadata, proxyName, target, asnNumber, true)
+ 	}
+@@ -1701,7 +1730,7 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 		connectTime, latency, uploadTotalMB, downloadTotalMB, maxUploadRateKB, maxDownloadRateKB, connectionDuration, asnNumber, ModelPredicted, lossRate, cumulLossRate)
+ }
+ 
+-func (s *Smart) registerClosureMetricsCallback(c C.Conn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, firstReadLatency *atomic.Int64, firstReadErr *atomic.TypedValue[error], firstWriteErr *atomic.TypedValue[error]) C.Conn {
++func (s *Smart) registerClosureMetricsCallback(c C.Conn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, firstReadLatency *atomic.Int64, firstReadErr *atomic.TypedValue[error], firstWriteErr *atomic.TypedValue[error], timing *smartConnectionTiming) C.Conn {
+ 	return callback.NewCloseCallbackConn(c, func() {
+ 		tracker := statistic.DefaultManager.Get(metadata.UUID)
+ 		if tracker != nil {
+@@ -1711,6 +1740,7 @@ func (s *Smart) registerClosureMetricsCallback(c C.Conn, proxy C.Proxy, metadata
+ 			connectionDuration := time.Since(info.Start).Milliseconds()
+ 			maxUploadRate := info.MaxUploadRate.Load()
+ 			maxDownloadRate := info.MaxDownloadRate.Load()
++			timing.logClose(time.Now(), metadata.UUID, connectionDuration, uploadTotal, downloadTotal)
+ 
+ 			latency := firstReadLatency.Load()
+ 			readErr := firstReadErr.Load()
+diff --git a/adapter/outboundgroup/smart_active_monitor.go b/adapter/outboundgroup/smart_active_monitor.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..efe858ae91da7a60ef334037e78594de5d7b7e62
+--- /dev/null
++++ b/adapter/outboundgroup/smart_active_monitor.go
+@@ -0,0 +1,349 @@
++package outboundgroup
++
++import (
++	"fmt"
++	"sync"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
++	"github.com/metacubex/mihomo/tunnel"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++)
++
++const (
++	smartMonitorInterval           = time.Second
++	smartMonitorEvidenceWindow     = 2 * time.Minute
++	smartMonitorCooldown           = 5 * time.Minute
++	smartMonitorNoResponseAfter    = 5 * time.Second
++	smartMonitorSlowResponseAfter  = 2500 * time.Millisecond
++	smartMonitorRequestSeparation  = 500 * time.Millisecond
++	smartMonitorMinUploadBytes     = 128
++	smartMonitorMinDownloadBytes   = 16 * 1024
++	smartMonitorSlowBytesPerSecond = 16 * 1024
++)
++
++type smartActiveMonitor struct {
++	mu          sync.Mutex
++	connections map[*smartMonitoredConn]struct{}
++	evidence    map[string]smartDegradationEvidence
++}
++
++type smartDegradationEvidence struct {
++	connection     *smartMonitoredConn
++	observation    uint64
++	reason         string
++	observedAt     time.Time
++	confirmedUntil time.Time
++}
++
++type smartMonitorSignal struct {
++	reason        string
++	observation   uint64
++	duration      time.Duration
++	uploadBytes   int64
++	downloadBytes int64
++}
++
++type smartMonitoredConn struct {
++	C.Conn
++	smart          *Smart
++	proxyName      string
++	target         string
++	wildcardTarget string
++	metadata       *C.Metadata
++	tracker        statistic.Tracker
++
++	mu               sync.Mutex
++	closed           bool
++	observing        bool
++	signaled         bool
++	observation      uint64
++	startedAt        time.Time
++	lastReadAt       time.Time
++	uploadBaseline   int64
++	downloadBaseline int64
++	uploadTotal      int64
++	downloadTotal    int64
++}
++
++func (s *Smart) startActiveConnectionMonitor() {
++	s.wg.Add(1)
++	go func() {
++		defer s.wg.Done()
++
++		waitTicker := time.NewTicker(100 * time.Millisecond)
++		defer waitTicker.Stop()
++		for tunnel.Status() != tunnel.Running {
++			select {
++			case <-waitTicker.C:
++			case <-s.ctx.Done():
++				return
++			}
++		}
++
++		ticker := time.NewTicker(smartMonitorInterval)
++		defer ticker.Stop()
++		for {
++			select {
++			case now := <-ticker.C:
++				s.sampleActiveConnections(now)
++			case <-s.ctx.Done():
++				return
++			}
++		}
++	}()
++}
++
++func (s *Smart) monitorActiveConnection(conn C.Conn, proxy C.Proxy, metadata *C.Metadata) C.Conn {
++	if metadata == nil || metadata.NetWork != C.TCP || metadata.DstPort != 443 || metadata.Type == C.INNER || metadata.WildcardTarget == "" {
++		return conn
++	}
++
++	monitored := &smartMonitoredConn{
++		Conn:           conn,
++		smart:          s,
++		proxyName:      proxy.Name(),
++		target:         metadata.SmartTarget,
++		wildcardTarget: metadata.WildcardTarget,
++		metadata:       metadata,
++	}
++	s.activeMonitor.mu.Lock()
++	if s.activeMonitor.connections == nil {
++		s.activeMonitor.connections = make(map[*smartMonitoredConn]struct{})
++	}
++	s.activeMonitor.connections[monitored] = struct{}{}
++	s.activeMonitor.mu.Unlock()
++	return monitored
++}
++
++func (c *smartMonitoredConn) Close() error {
++	c.mu.Lock()
++	remove := !c.closed
++	if remove {
++		c.closed = true
++	}
++	c.mu.Unlock()
++	if remove {
++		c.smart.removeActiveConnection(c)
++	}
++	return c.Conn.Close()
++}
++
++func (c *smartMonitoredConn) ReaderReplaceable() bool {
++	return true
++}
++
++func (c *smartMonitoredConn) WriterReplaceable() bool {
++	return true
++}
++
++func (c *smartMonitoredConn) Upstream() any {
++	return c.Conn
++}
++
++func (c *smartMonitoredConn) observeTotals(uploadTotal, downloadTotal int64, now time.Time) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.closed {
++		return
++	}
++	previousDownloadTotal := c.downloadTotal
++	uploadDelta := uploadTotal - c.uploadTotal
++	downloadDelta := downloadTotal - c.downloadTotal
++	c.uploadTotal = uploadTotal
++	c.downloadTotal = downloadTotal
++	if downloadDelta > 0 {
++		c.lastReadAt = now
++	}
++	if uploadDelta <= 0 {
++		return
++	}
++	if !c.observing || c.signaled || (!c.lastReadAt.IsZero() && now.Sub(c.lastReadAt) >= smartMonitorRequestSeparation && downloadTotal > c.downloadBaseline) {
++		c.observation++
++		c.observing = true
++		c.signaled = false
++		c.startedAt = now
++		c.uploadBaseline = uploadTotal - uploadDelta
++		c.downloadBaseline = previousDownloadTotal
++	}
++}
++
++func (c *smartMonitoredConn) sample(now time.Time) (smartMonitorSignal, bool) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.closed || !c.observing || c.signaled {
++		return smartMonitorSignal{}, false
++	}
++
++	duration := now.Sub(c.startedAt)
++	upload := c.uploadTotal - c.uploadBaseline
++	download := c.downloadTotal - c.downloadBaseline
++	if upload < smartMonitorMinUploadBytes {
++		return smartMonitorSignal{}, false
++	}
++
++	reason := ""
++	if download == 0 && duration >= smartMonitorNoResponseAfter {
++		reason = "no-response-after-write"
++	} else if download >= smartMonitorMinDownloadBytes && duration >= smartMonitorSlowResponseAfter {
++		rate := float64(download) / duration.Seconds()
++		if rate < smartMonitorSlowBytesPerSecond {
++			reason = "sustained-low-throughput"
++		} else {
++			c.observing = false
++			return smartMonitorSignal{}, false
++		}
++	}
++	if reason == "" {
++		return smartMonitorSignal{}, false
++	}
++
++	c.signaled = true
++	return smartMonitorSignal{
++		reason:        reason,
++		observation:   c.observation,
++		duration:      duration,
++		uploadBytes:   upload,
++		downloadBytes: download,
++	}, true
++}
++
++func (s *Smart) removeActiveConnection(conn *smartMonitoredConn) {
++	s.activeMonitor.mu.Lock()
++	delete(s.activeMonitor.connections, conn)
++	s.activeMonitor.mu.Unlock()
++}
++
++func (s *Smart) sampleActiveConnections(now time.Time) {
++	s.activeMonitor.mu.Lock()
++	connections := make([]*smartMonitoredConn, 0, len(s.activeMonitor.connections))
++	for conn := range s.activeMonitor.connections {
++		connections = append(connections, conn)
++	}
++	s.activeMonitor.mu.Unlock()
++
++	for _, conn := range connections {
++		tracker := s.findActiveTracker(conn)
++		if tracker == nil {
++			continue
++		}
++		info := tracker.Info()
++		conn.observeTotals(info.UploadTotal.Load(), info.DownloadTotal.Load(), now)
++		if signal, ok := conn.sample(now); ok {
++			s.handleActiveDegradation(conn, signal, now)
++		}
++	}
++}
++
++func (s *Smart) handleActiveDegradation(conn *smartMonitoredConn, signal smartMonitorSignal, now time.Time) {
++	if signal.reason != "sustained-low-throughput" {
++		log.Warnln("[SmartMonitor] Observed unanswered active connection without automatic action: group=[%s] node=[%s] wildcard=[%s] duration=[%s] upload=[%d] observation=[%d]",
++			s.Name(), conn.proxyName, conn.wildcardTarget, signal.duration, signal.uploadBytes, signal.observation)
++		return
++	}
++	key := conn.proxyName + "\x00" + conn.wildcardTarget
++	confirmed := s.recordActiveDegradationEvidence(key, conn, signal.observation, signal.reason, now)
++	if !confirmed {
++		log.Warnln("[SmartMonitor] Suspect active connection: group=[%s] node=[%s] wildcard=[%s] reason=[%s] duration=[%s] upload=[%d] download=[%d] observation=[%d]",
++			s.Name(), conn.proxyName, conn.wildcardTarget, signal.reason, signal.duration, signal.uploadBytes, signal.downloadBytes, signal.observation)
++		return
++	}
++
++	log.Warnln("[SmartMonitor] Confirmed active degradation: group=[%s] node=[%s] wildcard=[%s] reason=[%s] duration=[%s] upload=[%d] download=[%d] observation=[%d]",
++		s.Name(), conn.proxyName, conn.wildcardTarget, signal.reason, signal.duration, signal.uploadBytes, signal.downloadBytes, signal.observation)
++
++	s.store.DeleteUnwrapResult(s.Name(), s.configName, conn.target, "", conn.wildcardTarget)
++
++	tracker := s.findActiveTracker(conn)
++	if tracker == nil {
++		log.Warnln("[SmartMonitor] Unable to close confirmed degraded connection: group=[%s] node=[%s] wildcard=[%s] error=[tracker-not-found]",
++			s.Name(), conn.proxyName, conn.wildcardTarget)
++		return
++	}
++	tracker.Info().Metadata.SmartBlock = "degraded"
++	if err := tracker.Close(); err != nil {
++		log.Warnln("[SmartMonitor] Failed to close confirmed degraded connection: id=[%s] error=[%v]", tracker.ID(), err)
++	} else {
++		log.Warnln("[SmartMonitor] Closed confirmed degraded connection: id=[%s] group=[%s] node=[%s] wildcard=[%s]",
++			tracker.ID(), s.Name(), conn.proxyName, conn.wildcardTarget)
++	}
++}
++
++func (s *Smart) recordActiveDegradationEvidence(key string, conn *smartMonitoredConn, observation uint64, reason string, now time.Time) bool {
++	s.activeMonitor.mu.Lock()
++	defer s.activeMonitor.mu.Unlock()
++	if s.activeMonitor.evidence == nil {
++		s.activeMonitor.evidence = make(map[string]smartDegradationEvidence)
++	}
++	previous, found := s.activeMonitor.evidence[key]
++	if found && now.Before(previous.confirmedUntil) {
++		return false
++	}
++	withinWindow := found && now.Sub(previous.observedAt) <= smartMonitorEvidenceWindow
++	if withinWindow {
++		if previous.connection == conn || !previous.connection.isClosed() || previous.reason != "sustained-low-throughput" || reason != "sustained-low-throughput" {
++			return false
++		}
++		s.activeMonitor.evidence[key] = smartDegradationEvidence{confirmedUntil: now.Add(smartMonitorCooldown)}
++		return true
++	}
++	s.activeMonitor.evidence[key] = smartDegradationEvidence{
++		connection:  conn,
++		observation: observation,
++		reason:      reason,
++		observedAt:  now,
++	}
++	return false
++}
++
++func (c *smartMonitoredConn) isClosed() bool {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	return c.closed
++}
++
++func (s *Smart) activeNodeCoolingDown(proxyName, wildcardTarget string, now time.Time) bool {
++	key := proxyName + "\x00" + wildcardTarget
++	s.activeMonitor.mu.Lock()
++	defer s.activeMonitor.mu.Unlock()
++	evidence, found := s.activeMonitor.evidence[key]
++	if !found || evidence.confirmedUntil.IsZero() {
++		return false
++	}
++	if now.Before(evidence.confirmedUntil) {
++		return true
++	}
++	delete(s.activeMonitor.evidence, key)
++	return false
++}
++
++func (s *Smart) findActiveTracker(conn *smartMonitoredConn) statistic.Tracker {
++	conn.mu.Lock()
++	if conn.tracker != nil {
++		tracker := conn.tracker
++		conn.mu.Unlock()
++		return tracker
++	}
++	conn.mu.Unlock()
++
++	var matched statistic.Tracker
++	statistic.DefaultManager.RangeSmartTarget(conn.target, func(id string) bool {
++		tracker := statistic.DefaultManager.Get(id)
++		if tracker != nil && tracker.Info().Metadata == conn.metadata {
++			matched = tracker
++			return false
++		}
++		return true
++	})
++	if matched != nil {
++		conn.mu.Lock()
++		conn.tracker = matched
++		conn.mu.Unlock()
++	}
++	return matched
++}
++
++func (s smartMonitorSignal) String() string {
++	return fmt.Sprintf("%s duration=%s upload=%d download=%d observation=%d", s.reason, s.duration, s.uploadBytes, s.downloadBytes, s.observation)
++}
+diff --git a/adapter/outboundgroup/smart_observability.go b/adapter/outboundgroup/smart_observability.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5d09360e32df19268cff86e0eacdfc488b66878
+--- /dev/null
++++ b/adapter/outboundgroup/smart_observability.go
+@@ -0,0 +1,108 @@
++package outboundgroup
++
++import (
++	"fmt"
++	"sync/atomic"
++	"time"
++
++	"github.com/metacubex/mihomo/log"
++)
++
++const smartTimingUnobserved = "unobserved"
++
++var smartTimingSequence atomic.Uint64
++
++type smartTimingEvent struct {
++	phase                    string
++	streamReadyElapsed       time.Duration
++	firstWriteToRead         time.Duration
++	firstWriteToReadObserved bool
++	err                      error
++}
++
++type smartConnectionTiming struct {
++	traceID       string
++	group         string
++	node          string
++	target        string
++	wildcard      string
++	proxyConnect  time.Duration
++	streamReadyAt time.Time
++	firstWriteAt  atomic.Int64
++}
++
++func newSmartConnectionTiming(group, node, target, wildcard string, proxyConnect time.Duration, streamReadyAt time.Time) *smartConnectionTiming {
++	return &smartConnectionTiming{
++		traceID:       fmt.Sprintf("%x-%x", streamReadyAt.UnixNano(), smartTimingSequence.Add(1)),
++		group:         group,
++		node:          node,
++		target:        target,
++		wildcard:      wildcard,
++		proxyConnect:  proxyConnect,
++		streamReadyAt: streamReadyAt,
++	}
++}
++
++func (t *smartConnectionTiming) firstWriteEvent(now time.Time, err error) smartTimingEvent {
++	t.firstWriteAt.CompareAndSwap(0, now.UnixNano())
++	return smartTimingEvent{
++		phase:              "first-write",
++		streamReadyElapsed: now.Sub(t.streamReadyAt),
++		err:                err,
++	}
++}
++
++func (t *smartConnectionTiming) firstReadEvent(now time.Time, err error) smartTimingEvent {
++	event := smartTimingEvent{
++		phase:              "first-read",
++		streamReadyElapsed: now.Sub(t.streamReadyAt),
++		err:                err,
++	}
++	if firstWriteAt := t.firstWriteAt.Load(); firstWriteAt != 0 {
++		event.firstWriteToRead = now.Sub(time.Unix(0, firstWriteAt))
++		event.firstWriteToReadObserved = true
++	}
++	return event
++}
++
++func (t *smartConnectionTiming) logEvent(event smartTimingEvent) {
++	firstWriteToRead := smartTimingUnobserved
++	if event.firstWriteToReadObserved {
++		firstWriteToRead = formatTimeUnit(float64(event.firstWriteToRead.Milliseconds()))
++	}
++	log.Debugln("[SmartTiming] phase=[%s] trace=[%s] group=[%s] node=[%s] target=[%s] wildcard=[%s] proxy-connect=[%s] stream-ready-elapsed=[%s] first-write-to-read=[%s] error=[%s]",
++		event.phase,
++		t.traceID,
++		t.group,
++		t.node,
++		t.target,
++		t.wildcard,
++		formatTimeUnit(float64(t.proxyConnect.Milliseconds())),
++		formatTimeUnit(float64(event.streamReadyElapsed.Milliseconds())),
++		firstWriteToRead,
++		formatSmartTimingError(event.err),
++	)
++}
++
++func (t *smartConnectionTiming) logClose(now time.Time, connectionID string, connectionDuration int64, uploadTotal, downloadTotal int64) {
++	log.Debugln("[SmartTiming] phase=[close] trace=[%s] id=[%s] group=[%s] node=[%s] target=[%s] wildcard=[%s] proxy-connect=[%s] stream-lifetime=[%s] tracker-duration=[%s] up=[%s] down=[%s]",
++		t.traceID,
++		connectionID,
++		t.group,
++		t.node,
++		t.target,
++		t.wildcard,
++		formatTimeUnit(float64(t.proxyConnect.Milliseconds())),
++		formatTimeUnit(float64(now.Sub(t.streamReadyAt).Milliseconds())),
++		formatTimeUnit(float64(connectionDuration)),
++		formatTrafficUnit(float64(uploadTotal), false),
++		formatTrafficUnit(float64(downloadTotal), false),
++	)
++}
++
++func formatSmartTimingError(err error) string {
++	if err == nil {
++		return "none"
++	}
++	return fmt.Sprintf("%v", err)
++}

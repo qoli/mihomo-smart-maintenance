@@ -1,0 +1,116 @@
+Origin: https://github.com/qoli/mihomo-Alpha/commit/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6
+Subject: 交付前冷卻須完成原選舉並沿用原 context 重選。
+Contracts: SC-02, SC-03, SC-04, SC-05
+Retire-When: 上游等價處理交付前資格失效，等待者、取消及期限回歸通過。
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index d87e7c4b7f66447cbad05a0fd29fafe521122ef5..daabd1b555e2091cc8ed817bdedfa56ce44813b9 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -273,6 +273,9 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 	}
+ 	if (metadata.NetWork == C.UDP || metadata.WildcardTarget == smartVideoWildcard) &&
+ 		s.activeNodeCoolingDown(winner, metadata.WildcardTarget, metadata.NetWork, time.Now()) {
++		if metadata.NetWork == C.UDP {
++			return smartDialSelection{}, &smartUDPCoolingDownError{node: winner, wildcard: metadata.WildcardTarget}
++		}
+ 		return smartDialSelection{}, fmt.Errorf("smart selection winner %q is cooling down for %s", winner, metadata.WildcardTarget)
+ 	}
+ 	result, _ := s.store.GetUnwrapResult(s.Name(), s.configName, state.cacheTarget, state.cacheASN)
+@@ -348,7 +351,34 @@ func (s *Smart) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 	return s.WrapConnWithMetric(conn, p, metadata, elapsed), nil
+ }
+ 
+-func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (pc C.PacketConn, err error) {
++func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (C.PacketConn, error) {
++	var lastCoolingErr error
++	for {
++		if err := ctx.Err(); err != nil {
++			if lastCoolingErr != nil {
++				err = fmt.Errorf("smart UDP reselection after %v: %w", lastCoolingErr, err)
++			}
++			return nil, err
++		}
++
++		// Complete this election before reentering the coordinator, so a
++		// leader never waits on its own unfinished flight. No packet connection
++		// has been delivered when a candidate loses its cooldown eligibility.
++		pc, err := s.listenPacketSelection(ctx, metadata)
++		var cooling *smartUDPCoolingDownError
++		if !errors.As(err, &cooling) {
++			if err != nil && lastCoolingErr != nil {
++				err = fmt.Errorf("smart UDP reselection after %v: %w", lastCoolingErr, err)
++			}
++			return pc, err
++		}
++		lastCoolingErr = err
++		log.Debugln("[Smart] UDP candidate invalidated before delivery: group=[%s] node=[%s] wildcard=[%s]",
++			s.Name(), cooling.node, cooling.wildcard)
++	}
++}
++
++func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata) (pc C.PacketConn, err error) {
+ 	var finalErr, transportErr error
+ 
+ 	selection, err := s.prepareDialSelection(ctx, metadata)
+@@ -383,6 +413,10 @@ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
+ 				}
+ 				return nil, ctxErr
+ 			}
++			if s.selected.Load() == "" && s.activeNodeCoolingDown(proxy.Name(), metadata.WildcardTarget, C.UDP, time.Now()) {
++				finalErr = &smartUDPCoolingDownError{node: proxy.Name(), wildcard: metadata.WildcardTarget}
++				break
++			}
+ 			historyConnectTime := s.getHistoryConnectStats(metadata, proxy)
+ 			var timeout time.Duration
+ 			if historyConnectTime > 0 {
+@@ -420,7 +454,7 @@ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
+ 
+ 			if s.selected.Load() == "" && s.activeNodeCoolingDown(proxy.Name(), metadata.WildcardTarget, C.UDP, time.Now()) {
+ 				_ = pc.Close()
+-				finalErr = fmt.Errorf("smart UDP exit %q is cooling down for %s", proxy.Name(), metadata.WildcardTarget)
++				finalErr = &smartUDPCoolingDownError{node: proxy.Name(), wildcard: metadata.WildcardTarget}
+ 				break
+ 			}
+ 			s.updateDialWinner(metadata, selection, proxy)
+diff --git a/adapter/outboundgroup/smart_dial.go b/adapter/outboundgroup/smart_dial.go
+index 64c7d60535c42df94c17f9eb34d08a9de906662d..1118b531da8198b65af00db760aa45e967eacec5 100644
+--- a/adapter/outboundgroup/smart_dial.go
++++ b/adapter/outboundgroup/smart_dial.go
+@@ -35,6 +35,7 @@ type dialResult struct {
+ }
+ 
+ func smartDialOutcome(ctx context.Context, err error) string {
++	var cooling *smartUDPCoolingDownError
+ 	switch {
+ 	case errors.Is(context.Cause(ctx), errSmartDialRaceWon):
+ 		return "race-canceled"
+@@ -46,6 +47,8 @@ func smartDialOutcome(ctx context.Context, err error) string {
+ 		return "attempt-deadline"
+ 	case err == nil:
+ 		return "connected"
++	case errors.As(err, &cooling):
++		return "candidate-cooling-down"
+ 	case tunnel.ShouldStopRetry(err):
+ 		return "request-error"
+ 	default:
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index bb52e73b555065e9feb2ea34c7c57d919e5e1109..c8092a2bcde134456c5c584f6cf11129cd38283d 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -13,6 +13,15 @@ import (
+ 
+ var errSmartSelectionMissingWinner = errors.New("smart selection completed without a winner")
+ 
++type smartUDPCoolingDownError struct {
++	node     string
++	wildcard string
++}
++
++func (e *smartUDPCoolingDownError) Error() string {
++	return fmt.Sprintf("smart UDP exit %q is cooling down for %s", e.node, e.wildcard)
++}
++
+ type smartSelectionOptions struct {
+ 	fresh         bool
+ 	strictHealth  bool

@@ -1,0 +1,800 @@
+Origin: https://github.com/qoli/mihomo-Alpha/commit/fd98888897dea82a8aa97436cb0de170e4f8c71e
+Subject: 同一查詢期限內處理 Smart TCP DoH 靜默。
+Contracts: SC-06
+Retire-When: 上游具備同查詢備援與 client 替換契約，50 候選靜默回驗仍通過。
+
+diff --git a/adapter/outboundgroup/selector.go b/adapter/outboundgroup/selector.go
+index 2fea75032ab6b2ea0959d7515eb3501105b0a7fb..2b0e5a6fda89f1a9880337efb59831e33471e9f4 100644
+--- a/adapter/outboundgroup/selector.go
++++ b/adapter/outboundgroup/selector.go
+@@ -5,6 +5,7 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 
++	"github.com/metacubex/mihomo/common/atomic"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	P "github.com/metacubex/mihomo/constant/provider"
+ )
+@@ -16,7 +17,7 @@ type SelectorOption struct {
+ type Selector struct {
+ 	*GroupBase
+ 	disableUDP bool
+-	selected   string
++	selected   atomic.TypedValue[string]
+ 	testUrl    string
+ }
+ 
+@@ -83,7 +84,7 @@ func (s *Selector) Now() string {
+ func (s *Selector) Set(name string) error {
+ 	for _, proxy := range s.GetProxies(false) {
+ 		if proxy.Name() == name {
+-			s.selected = name
++			s.selected.Store(name)
+ 			return nil
+ 		}
+ 	}
+@@ -92,7 +93,7 @@ func (s *Selector) Set(name string) error {
+ }
+ 
+ func (s *Selector) ForceSet(name string) {
+-	s.selected = name
++	s.selected.Store(name)
+ }
+ 
+ // Unwrap implements C.ProxyAdapter
+@@ -102,8 +103,9 @@ func (s *Selector) Unwrap(metadata *C.Metadata, touch bool) C.Proxy {
+ 
+ func (s *Selector) selectedProxy(touch bool) C.Proxy {
+ 	proxies := s.GetProxies(touch)
++	selected := s.selected.Load()
+ 	for _, proxy := range proxies {
+-		if proxy.Name() == s.selected {
++		if proxy.Name() == selected {
+ 			return proxy
+ 		}
+ 	}
+@@ -134,7 +136,7 @@ func NewSelector(option GroupCommonOption, selectorOption SelectorOption, emptyF
+ 			EmptyFallback:  emptyFallback,
+ 			Providers:      providers,
+ 		}),
+-		selected:   selectorOption.DefaultSelected,
++		selected:   atomic.NewTypedValue(selectorOption.DefaultSelected),
+ 		disableUDP: option.DisableUDP,
+ 		testUrl:    option.URL,
+ 	}, nil
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 88baa366d61dcdb64ee44fae6d15be5562b1dcb5..671011c3b85556d304ca8d2f9b9c9f4919382287 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -82,7 +82,7 @@ type Smart struct {
+ 	cancel                 context.CancelFunc
+ 
+ 	configName             string
+-	selected               string
++	selected               atomic.TypedValue[string]
+ 	testUrl                string
+ 	expectedStatus         string
+ 	disableUDP             bool
+@@ -276,7 +276,7 @@ func (s *Smart) groupDialFailed(proxies []C.Proxy, err error) {
+ 
+ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata) (smartDialSelection, error) {
+ 	allProxies := s.GetProxies(true)
+-	proxies, asnNumber, state := s.selectProxiesWithState(metadata, allProxies, false)
++	proxies, asnNumber, state := s.selectProxiesWithState(metadata, allProxies, smartSelectionOptions{})
+ 	selection := smartDialSelection{
+ 		proxies:       proxies,
+ 		asnNumber:     asnNumber,
+@@ -292,7 +292,7 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 
+ 	flight, leader := s.selectionCoordinator.begin(state.key)
+ 	if leader {
+-		freshProxies, freshASN, _ := s.selectProxiesWithState(metadata, allProxies, true)
++		freshProxies, freshASN, _ := s.selectProxiesWithState(metadata, allProxies, smartSelectionOptions{fresh: true})
+ 		if len(freshProxies) == 0 {
+ 			err := fmt.Errorf("smart selection has no fresh proxy for %s", metadata.SmartTarget)
+ 			s.selectionCoordinator.finish(state.key, flight, "", err)
+@@ -501,9 +501,9 @@ func (s *Smart) Unwrap(metadata *C.Metadata, touch bool) C.Proxy {
+ 		return proxies[0]
+ 	}
+ 
+-	if s.selected != "" {
++	if selected := s.selected.Load(); selected != "" {
+ 		for _, p := range proxies {
+-			if p.Name() == s.selected {
++			if p.Name() == selected {
+ 				return p
+ 			}
+ 		}
+@@ -595,17 +595,17 @@ func (s *Smart) Set(name string) error {
+ }
+ 
+ func (s *Smart) ForceSet(name string) {
+-	s.selected = name
++	s.selected.Store(name)
+ }
+ 
+ func (s *Smart) Now() string {
+-	if s.selected != "" {
++	if selected := s.selected.Load(); selected != "" {
+ 		for _, p := range s.GetProxies(false) {
+-			if p.Name() == s.selected {
++			if p.Name() == selected {
+ 				return p.Name()
+ 			}
+ 		}
+-		s.selected = ""
++		s.selected.CompareAndSwap(selected, "")
+ 	}
+ 
+ 	return "Smart - Select"
+@@ -632,7 +632,7 @@ func (s *Smart) MarshalJSON() ([]byte, error) {
+ 		"all":             all,
+ 		"testUrl":         s.testUrl,
+ 		"expectedStatus":  s.expectedStatus,
+-		"fixed":           s.selected,
++		"fixed":           s.selected.Load(),
+ 		"hidden":          s.Hidden(),
+ 		"icon":            s.Icon(),
+ 		"emptyFallback":   s.EmptyFallback().Name(),
+@@ -653,7 +653,7 @@ func (s *Smart) Proxies() []C.Proxy {
+ 	return s.GetProxies(false)
+ }
+ 
+-func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names []string, weights []float64, all []C.Proxy, minCount int, isUDP bool) []C.Proxy {
++func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names []string, weights []float64, all []C.Proxy, minCount int, isUDP, strictHealth bool) []C.Proxy {
+ 	blockedNodes := s.store.GetBlockedNodes(s.Name(), s.configName)
+ 	wtFailNodes, _, _, wtBlocked := s.store.GetHostStatus(s.Name(), s.configName, wildcardTarget, s.hostFailLimit, metadata.SmartTarget)
+ 	activeCooling := func(name string) bool {
+@@ -811,7 +811,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names
+ 		}
+ 	}
+ 
+-	if len(selected) == 0 {
++	if len(selected) == 0 && !strictHealth {
+ 		fallbackAll := defaultSort(slices.Clone(all))
+ 		for _, p := range fallbackAll {
+ 			if activeCooling(p.Name()) {
+@@ -856,7 +856,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, wildcardTarget string, names
+ }
+ 
+ // node selection
+-func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy, fresh bool) ([]C.Proxy, string, smartProxySelectionState) {
++func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy, opts smartSelectionOptions) ([]C.Proxy, string, smartProxySelectionState) {
+ 	// attach ASN info
+ 	asnNumber := s.getASNCode(metadata)
+ 	wildcardTarget := smart.GetEffectiveTarget(metadata.Host, metadata.DstIP.String())
+@@ -868,9 +868,9 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 		key: smartSelectionFlightKey(s.configName, s.Name(), metadata.SmartTarget),
+ 	}
+ 
+-	if s.selected != "" {
++	if selected := s.selected.Load(); selected != "" {
+ 		for _, p := range proxies {
+-			if p.Name() == s.selected {
++			if p.Name() == selected {
+ 				state.fixed = true
+ 				return []C.Proxy{p}, asnNumber, state
+ 			}
+@@ -890,7 +890,7 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 
+ 	trySelector := func(isUDP bool) ([]string, []float64) {
+ 		// check the unwrap cache
+-		if !fresh {
++		if !opts.fresh {
+ 			if proxiesName, expired := s.store.GetUnwrapResult(s.Name(), s.configName, metadata.SmartTarget, asnNumber, metadata.WildcardTarget); len(proxiesName) > 0 {
+ 				state.cacheHit = true
+ 				state.cacheExpired = expired
+@@ -905,13 +905,13 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 
+ 	isUDP := metadata.NetWork == C.UDP
+ 	resultNames, resultWeights := trySelector(isUDP)
+-	result := s.filterProxies(metadata, wildcardTarget, resultNames, resultWeights, proxies, maxSelected, isUDP)
++	result := s.filterProxies(metadata, wildcardTarget, resultNames, resultWeights, proxies, maxSelected, isUDP, opts.strictHealth)
+ 
+ 	return result, asnNumber, state
+ }
+ 
+ func (s *Smart) selectProxies(metadata *C.Metadata, proxies []C.Proxy) ([]C.Proxy, string) {
+-	selected, asnNumber, _ := s.selectProxiesWithState(metadata, proxies, false)
++	selected, asnNumber, _ := s.selectProxiesWithState(metadata, proxies, smartSelectionOptions{})
+ 	return selected, asnNumber
+ }
+ 
+@@ -1797,7 +1797,7 @@ func (s *Smart) checkNodeQuality(
+ 	connectionDuration int64, uploadTotal, downloadTotal float64,
+ 	networkType string, asnNumber string, isUDP bool, lossRate, emaLossRate float64) (float64, bool, bool, int64) {
+ 
+-	if s.selected != "" {
++	if s.selected.Load() != "" {
+ 		return newWeight, false, false, 0
+ 	}
+ 
+diff --git a/adapter/outboundgroup/smart_doh.go b/adapter/outboundgroup/smart_doh.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6de7a28a23b4417b5585fdb8019403b5e535416
+--- /dev/null
++++ b/adapter/outboundgroup/smart_doh.go
+@@ -0,0 +1,53 @@
++package outboundgroup
++
++import (
++	"context"
++	"fmt"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
++)
++
++func (s *Smart) CanRetryDoH() bool {
++	return s.selected.Load() == "" && len(s.GetProxies(false)) > 1
++}
++
++func (s *Smart) DialDoHBackup(ctx context.Context, metadata *C.Metadata, excluded string, trace uint64, dial func(context.Context, C.Proxy, *C.Metadata) (C.Conn, error)) (C.Conn, error) {
++	if err := ctx.Err(); err != nil {
++		return nil, err
++	}
++	if s.selected.Load() != "" {
++		return nil, fmt.Errorf("Smart %q has a manually selected member", s.Name())
++	}
++
++	start := time.Now()
++	all := s.GetProxies(true)
++	alternatives := make([]C.Proxy, 0, len(all))
++	for _, p := range all {
++		if p.Name() == excluded {
++			continue
++		}
++		switch p.Type() {
++		case C.Direct, C.Compatible, C.Reject, C.RejectDrop, C.Pass:
++			continue
++		}
++		alternatives = append(alternatives, p)
++	}
++	proxies, _, state := s.selectProxiesWithState(metadata, alternatives, smartSelectionOptions{fresh: true, strictHealth: true})
++	if state.fixed || len(proxies) == 0 {
++		return nil, fmt.Errorf("Smart %q has no eligible DoH backup for %q", s.Name(), excluded)
++	}
++	log.Debugln("[DoH Smart] retry=%d phase=reselected group=%q excluded=%q candidates=%d elapsed=%s", trace, s.Name(), excluded, len(proxies), time.Since(start))
++
++	start = time.Now()
++	p, conn, connectTime, err := s.ParallelDialContext(ctx, proxies, metadata, start, func(ctx context.Context, proxy C.Proxy, target *C.Metadata, start time.Time) (C.Conn, int64, error) {
++		conn, err := dial(ctx, proxy, target)
++		return conn, time.Since(start).Milliseconds(), err
++	})
++	if err != nil {
++		return nil, fmt.Errorf("Smart %q DoH backup dial: %w", s.Name(), err)
++	}
++	log.Debugln("[DoH Smart] retry=%d phase=dialed group=%q node=%q elapsed=%s", trace, s.Name(), p.Name(), time.Since(start))
++	return s.WrapConnWithMetric(conn, p, metadata, connectTime), nil
++}
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index ed673e1b0d61c860c654beb40204a2fb930024cd..5ff9b8561ecce9a0d00eac6e0d07fdacd050ee17 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -12,6 +12,11 @@ import (
+ 
+ var errSmartSelectionMissingWinner = errors.New("smart selection completed without a winner")
+ 
++type smartSelectionOptions struct {
++	fresh        bool
++	strictHealth bool
++}
++
+ type smartProxySelectionState struct {
+ 	key          string
+ 	cacheHit     bool
+diff --git a/dns/doh.go b/dns/doh.go
+index 690973f37956611c9f7aa759dafc66a4c09e42a8..1e963c8053fcb5927cbef82e1450b7d3b53f6f9a 100644
+--- a/dns/doh.go
++++ b/dns/doh.go
+@@ -36,9 +36,9 @@ const (
+ 	// connections in HTTP transport.
+ 	transportDefaultIdleConnTimeout = 5 * time.Minute
+ 
+-	dialTimeout        = 10 * time.Second
++	dialTimeout = 10 * time.Second
+ 
+-	maxElapsedTime  = time.Second * 30
++	maxElapsedTime = time.Second * 30
+ )
+ 
+ var DefaultHTTPVersions = []C.HTTPVersion{C.HTTPVersion11, C.HTTPVersion2}
+@@ -131,7 +131,10 @@ func (doh *dnsOverHTTPS) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.
+ 	}
+ 
+ 	// Make the first attempt to send the DNS query.
+-	msg, err = doh.exchangeHTTPS(ctx, client, m)
++	msg, err, usedBackup := doh.exchangeWithSmartBackup(ctx, client, m)
++	if usedBackup {
++		return msg, err
++	}
+ 
+ 	// Make up to 2 attempts to re-create the HTTP client and send the request
+ 	// again.  There are several cases (mostly, with QUIC) where this workaround
+@@ -139,17 +142,20 @@ func (doh *dnsOverHTTPS) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.
+ 	// the case when the connection was closed (due to inactivity for example)
+ 	// AND the server refuses to open a 0-RTT connection.
+ 	for i := 0; isCached && doh.shouldRetry(err) && i < 2; i++ {
+-		client, err = doh.resetClient(ctx, err)
++		client, err = doh.resetClient(ctx, client, err)
+ 		if err != nil {
+ 			return nil, fmt.Errorf("failed to reset http client: %w", err)
+ 		}
+ 
+-		msg, err = doh.exchangeHTTPS(ctx, client, m)
++		msg, err, usedBackup = doh.exchangeWithSmartBackup(ctx, client, m)
++		if usedBackup {
++			return msg, err
++		}
+ 	}
+ 
+ 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+ 		// If the request failed anyway, make sure we don't use this client.
+-		_, resErr := doh.resetClient(ctx, err)
++		_, resErr := doh.resetClient(ctx, client, err)
+ 
+ 		return nil, fmt.Errorf("%w (resErr:%v)", err, resErr)
+ 	}
+@@ -168,7 +174,9 @@ func (doh *dnsOverHTTPS) Close() (err error) {
+ 		return nil
+ 	}
+ 
+-	return doh.closeClient(doh.client)
++	client := doh.client
++	doh.client = nil
++	return doh.closeClient(client)
+ }
+ 
+ func (doh *dnsOverHTTPS) ResetConnection() {
+@@ -289,9 +297,12 @@ func (doh *dnsOverHTTPS) shouldRetry(err error) (ok bool) {
+ // resetClient triggers re-creation of the *http.Client that is used by this
+ // upstream.  This method accepts the error that caused resetting client as
+ // depending on the error we may also reset the QUIC config.
+-func (doh *dnsOverHTTPS) resetClient(ctx context.Context, resetErr error) (client *http.Client, err error) {
++func (doh *dnsOverHTTPS) resetClient(ctx context.Context, failed *http.Client, resetErr error) (client *http.Client, err error) {
+ 	doh.clientMu.Lock()
+ 	defer doh.clientMu.Unlock()
++	if doh.client != nil && doh.client != failed {
++		return doh.client, nil
++	}
+ 
+ 	if errors.Is(resetErr, quic.Err0RTTRejected) {
+ 		// Reset the TokenStore only if 0-RTT was rejected.
+@@ -432,6 +443,8 @@ func (doh *dnsOverHTTPS) createTransport(ctx context.Context) (t http.RoundTripp
+ 	// make golang http.Client attempt to use HTTP/2. Otherwise, it would
+ 	// only be used when negotiated on the TLS level.
+ 	transport.ForceAttemptHTTP2 = true
++	transport.DialContext = doh.dialHTTPS
++	transport.TLSHandshakeTimeout = DefaultTimeout
+ 
+ 	// Enable HTTP/2 pings on idle connections.
+ 	transport.HTTP2 = &http.HTTP2Config{
+diff --git a/dns/doh_smart.go b/dns/doh_smart.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba7cd26fff4b4ee415d2910d2c25e630f0115222
+--- /dev/null
++++ b/dns/doh_smart.go
+@@ -0,0 +1,213 @@
++package dns
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"net"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/common/atomic"
++	"github.com/metacubex/mihomo/log"
++	"github.com/metacubex/mihomo/tunnel"
++
++	"github.com/metacubex/http"
++	"github.com/metacubex/http/httptrace"
++	D "github.com/miekg/dns"
++)
++
++type doHProgressKey struct{}
++type doHBackupKey struct{}
++
++var doHRetryID atomic.Uint64
++
++type doHProgress struct {
++	mu      sync.Mutex
++	changed chan struct{}
++	route   tunnel.DoHRoute
++	phase   string
++}
++
++func (p *doHProgress) observe(route tunnel.DoHRoute, phase string) {
++	p.mu.Lock()
++	// A speculative dial may finish after the transport has reused a
++	// connection. GotConn is authoritative for an in-flight HTTP exchange.
++	if p.phase != "doh" || phase != "tls" {
++		p.route, p.phase = route, phase
++	}
++	p.mu.Unlock()
++	select {
++	case p.changed <- struct{}{}:
++	default:
++	}
++}
++
++type doHBackupDial struct {
++	ctx   context.Context
++	route tunnel.DoHRoute
++	id    uint64
++}
++
++func (doh *dnsOverHTTPS) dialHTTPS(ctx context.Context, network, addr string) (net.Conn, error) {
++	if backup, ok := ctx.Value(doHBackupKey{}).(doHBackupDial); ok {
++		// The HTTP transport detaches its dial context from the request.
++		// This dial belongs to one query and must share its cancellation.
++		return doh.dialer.DialDoHBackup(backup.ctx, network, addr, backup.route, backup.id)
++	}
++
++	conn, err := doh.dialer.DialContext(ctx, network, addr)
++	if progress, ok := ctx.Value(doHProgressKey{}).(*doHProgress); ok && err == nil {
++		progress.observe(doh.dialer.DoHRoute(conn), "tls")
++	}
++	return conn, err
++}
++
++type doHResult struct {
++	msg *D.Msg
++	err error
++}
++
++// exchangeWithSmartBackup reserves the latter half of the existing DNS
++// deadline for an alternate path. Until then the original transport, including
++// any pooled connection, handles the request on its own.
++func (doh *dnsOverHTTPS) exchangeWithSmartBackup(ctx context.Context, client *http.Client, req *D.Msg) (*D.Msg, error, bool) {
++	transport, tcp := client.Transport.(*http.Transport)
++	if !tcp || doh.url.Scheme != "https" || !doh.dialer.CanRetryDoH() {
++		msg, err := doh.exchangeHTTPS(ctx, client, req)
++		return msg, err, false
++	}
++
++	start := time.Now()
++	ctx, cancel := context.WithDeadline(ctx, start.Add(DefaultTimeout))
++	defer cancel()
++	deadline, _ := ctx.Deadline()
++	timer := time.NewTimer(time.Until(start.Add(deadline.Sub(start) / 2)))
++	defer timer.Stop()
++	checkpoint := timer.C
++
++	progress := &doHProgress{changed: make(chan struct{}, 1)}
++	primaryCtx := context.WithValue(ctx, doHProgressKey{}, progress)
++	primaryCtx = httptrace.WithClientTrace(primaryCtx, &httptrace.ClientTrace{
++		GetConn: func(string) { progress.observe(tunnel.DoHRoute{}, "") },
++		GotConn: func(info httptrace.GotConnInfo) {
++			progress.observe(doh.dialer.DoHRoute(info.Conn), "doh")
++		},
++	})
++	primaryCtx, cancelPrimary := context.WithCancel(primaryCtx)
++	defer cancelPrimary()
++	primary := make(chan doHResult, 1)
++	go func() {
++		msg, err := doh.exchangeHTTPS(primaryCtx, client, req)
++		primary <- doHResult{msg, err}
++	}()
++
++	for {
++		select {
++		case result := <-primary:
++			return result.msg, result.err, false
++		case <-ctx.Done():
++			return nil, ctx.Err(), false
++		case <-checkpoint:
++			checkpoint = nil
++		case <-progress.changed:
++		}
++		if checkpoint != nil {
++			continue
++		}
++
++		progress.mu.Lock()
++		route, phase := progress.route, progress.phase
++		progress.mu.Unlock()
++		if !doh.dialer.CanRetryDoHRoute(route) {
++			continue
++		}
++		select {
++		case result := <-primary:
++			return result.msg, result.err, false
++		default:
++		}
++		if err := ctx.Err(); err != nil {
++			return nil, err, false
++		}
++
++		id := doHRetryID.Add(1)
++		log.Debugln("[DoH Smart] retry=%d phase=stalled stage=%s route=%s elapsed=%s", id, phase, route, time.Since(start))
++		msg, err := doh.raceDoHBackup(ctx, client, transport, req, primary, cancelPrimary, route, id)
++		return msg, err, true
++	}
++}
++
++func (doh *dnsOverHTTPS) raceDoHBackup(ctx context.Context, old *http.Client, transport *http.Transport, req *D.Msg, primary <-chan doHResult, cancelPrimary context.CancelFunc, route tunnel.DoHRoute, id uint64) (*D.Msg, error) {
++	backupCtx, cancelBackup := context.WithCancel(ctx)
++	next := &http.Client{Transport: transport.Clone(), Timeout: old.Timeout}
++	promoted := false
++	defer func() {
++		cancelBackup()
++		if !promoted {
++			_ = doh.closeClient(next)
++		}
++	}()
++	backupResult := make(chan doHResult, 1)
++	var backup <-chan doHResult = backupResult
++	start := time.Now()
++	go func() {
++		msg, err := doh.exchangeHTTPS(context.WithValue(backupCtx, doHBackupKey{}, doHBackupDial{backupCtx, route, id}), next, req)
++		backupResult <- doHResult{msg, err}
++	}()
++
++	var primaryErr, backupErr error
++	for primary != nil || backup != nil {
++		select {
++		case r := <-primary:
++			primaryErr = checkDoHRecoveryReply(req, r)
++			if primaryErr == nil {
++				return r.msg, nil
++			}
++			primary = nil
++		case r := <-backup:
++			backupErr = errors.Join(checkDoHRecoveryReply(req, r), ctx.Err())
++			if backupErr == nil {
++				log.Debugln("[DoH Smart] retry=%d phase=answered elapsed=%s", id, time.Since(start))
++				cancelPrimary()
++				doh.clientMu.Lock()
++				if doh.client == old && doh.dialer.CanRetryDoHRoute(route) {
++					doh.client = next
++					promoted = true
++				}
++				doh.clientMu.Unlock()
++				if promoted {
++					// Other DNS requests may still be using the old HTTP/2
++					// transport. Close only idle connections.
++					old.CloseIdleConnections()
++				}
++				return r.msg, nil
++			}
++			backup = nil
++		case <-ctx.Done():
++			return nil, fmt.Errorf("DoH Smart retry after stalling on %s: %w", route, errors.Join(ctx.Err(), primaryErr, backupErr))
++		}
++	}
++	return nil, fmt.Errorf("DoH Smart retry after stalling on %s: %w", route, errors.Join(primaryErr, backupErr))
++}
++
++func checkDoHRecoveryReply(req *D.Msg, result doHResult) error {
++	if result.err != nil {
++		return result.err
++	}
++	msg := result.msg
++	if msg == nil || !msg.Response || len(msg.Question) != len(req.Question) {
++		return errors.New("invalid DoH reply")
++	}
++	for i, question := range msg.Question {
++		want := req.Question[i]
++		if question.Qtype != want.Qtype || question.Qclass != want.Qclass || !strings.EqualFold(question.Name, want.Name) {
++			return errors.New("DoH reply question mismatch")
++		}
++	}
++	if msg.Rcode == D.RcodeServerFailure || msg.Rcode == D.RcodeRefused {
++		return fmt.Errorf("DoH reply: %s", D.RcodeToString[msg.Rcode])
++	}
++	return nil
++}
+diff --git a/tunnel/dns_dialer.go b/tunnel/dns_dialer.go
+index c409a298977cbdcd59fbb651c9570a4a54f825b4..f581056868060ea29ba0a4f221e354e0c3850834 100644
+--- a/tunnel/dns_dialer.go
++++ b/tunnel/dns_dialer.go
+@@ -28,6 +28,10 @@ func NewDNSDialer(r resolver.Resolver, proxyAdapter C.ProxyAdapter, proxyName st
+ }
+ 
+ func (d *DNSDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
++	return d.dialContext(ctx, network, addr, DoHRoute{}, 0)
++}
++
++func (d *DNSDialer) dialContext(ctx context.Context, network, addr string, failed DoHRoute, trace uint64) (net.Conn, error) {
+ 	r := d.r
+ 	proxyName := d.proxyName
+ 	proxyAdapter := d.proxyAdapter
+@@ -79,23 +83,24 @@ func (d *DNSDialer) DialContext(ctx context.Context, network, addr string) (net.
+ 	}
+ 
+ 	if metadata.NetWork == C.TCP {
+-		if proxyAdapter == nil {
+-			opts = append(opts, dialer.WithResolver(r))
+-			return dialer.DialContext(ctx, network, addr, opts...)
+-		}
+-
+-		if proxyAdapter.IsL3Protocol(metadata) { // L3 proxy should resolve domain before to avoid loopback
+-			if !metadata.Resolved() {
+-				dstIP, err := resolver.ResolveIPWithResolver(ctx, metadata.Host, r)
+-				if err != nil {
++		var conn C.Conn
++		if failed.group != nil {
++			conn, err = d.dialDoHBackup(ctx, proxyAdapter, metadata, failed, trace)
++			if proxyAdapter == nil {
++				return nil, err
++			}
++		} else {
++			if proxyAdapter == nil {
++				opts = append(opts, dialer.WithResolver(r))
++				return dialer.DialContext(ctx, network, addr, opts...)
++			}
++			if proxyAdapter.IsL3Protocol(metadata) {
++				if err := d.resolveDNSDestination(ctx, metadata); err != nil {
+ 					return nil, err
+ 				}
+-				metadata.DstIP = dstIP
+ 			}
+-			metadata.Host = "" // clear host to avoid double resolve in proxy
++			conn, err = proxyAdapter.DialContext(ctx, metadata)
+ 		}
+-
+-		conn, err := proxyAdapter.DialContext(ctx, metadata)
+ 		if err != nil {
+ 			logMetadataErr(metadata, rule, proxyAdapter, err)
+ 			return nil, err
+@@ -128,6 +133,20 @@ func (d *DNSDialer) DialContext(ctx context.Context, network, addr string) (net.
+ 
+ }
+ 
++// L3 DNS routes must resolve the destination with the bootstrap resolver to
++// avoid a lookup through the DNS client that is currently dialing.
++func (d *DNSDialer) resolveDNSDestination(ctx context.Context, metadata *C.Metadata) error {
++	if !metadata.Resolved() {
++		dstIP, err := resolver.ResolveIPWithResolver(ctx, metadata.Host, d.r)
++		if err != nil {
++			return err
++		}
++		metadata.DstIP = dstIP
++	}
++	metadata.Host = ""
++	return nil
++}
++
+ func (d *DNSDialer) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
+ 	r := d.r
+ 	proxyAdapter := d.proxyAdapter
+diff --git a/tunnel/dns_smart.go b/tunnel/dns_smart.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..745aabf9f3ffbf8a0bd914a7f693cdecb73fd1de
+--- /dev/null
++++ b/tunnel/dns_smart.go
+@@ -0,0 +1,129 @@
++package tunnel
++
++import (
++	"context"
++	"fmt"
++	"net"
++	"strings"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++type dnsSmartGroup interface {
++	C.ProxyAdapter
++	CanRetryDoH() bool
++	DialDoHBackup(ctx context.Context, metadata *C.Metadata, excluded string, trace uint64, dial func(context.Context, C.Proxy, *C.Metadata) (C.Conn, error)) (C.Conn, error)
++}
++
++// DoHRoute identifies the Smart member used by an actual TCP connection.
++type DoHRoute struct {
++	group dnsSmartGroup
++	node  string
++}
++
++func (r DoHRoute) String() string {
++	if r.group == nil {
++		return ""
++	}
++	return fmt.Sprintf("%s[%s]", r.group.Name(), r.node)
++}
++
++// smartDoHGroup follows selected paths only. A retry must never change the
++// selector's choice or replace a route chosen by a rule or balancing group.
++func smartDoHGroup(proxy C.ProxyAdapter, touch bool) (dnsSmartGroup, []C.ProxyAdapter) {
++	var selectors []C.ProxyAdapter
++	for proxy != nil {
++		if p, ok := proxy.(C.Proxy); ok {
++			proxy = p.Adapter()
++		}
++		if group, ok := proxy.(dnsSmartGroup); ok {
++			return group, selectors
++		}
++		if proxy.Type() != C.Selector {
++			break
++		}
++		selectors = append(selectors, proxy)
++		proxy = proxy.Unwrap(nil, touch)
++	}
++	return nil, nil
++}
++
++func (d *DNSDialer) explicitProxy() C.ProxyAdapter {
++	if d.proxyAdapter != nil {
++		return d.proxyAdapter
++	}
++	if d.proxyName == "" || d.proxyName == DnsRespectRules {
++		return nil
++	}
++	if proxy, ok := Proxies()[d.proxyName]; ok {
++		return proxy
++	}
++	return nil
++}
++
++func (d *DNSDialer) CanRetryDoH() bool {
++	group, _ := smartDoHGroup(d.explicitProxy(), false)
++	return group != nil && group.CanRetryDoH()
++}
++
++func (d *DNSDialer) CanRetryDoHRoute(route DoHRoute) bool {
++	if route.group == nil {
++		return false
++	}
++	group, _ := smartDoHGroup(d.explicitProxy(), false)
++	return group == route.group && group.CanRetryDoH()
++}
++
++func (d *DNSDialer) DoHRoute(conn net.Conn) DoHRoute {
++	if tlsConn, ok := conn.(interface{ NetConn() net.Conn }); ok {
++		conn = tlsConn.NetConn()
++	}
++	tracked, ok := conn.(C.Conn)
++	if !ok {
++		return DoHRoute{}
++	}
++	group, _ := smartDoHGroup(d.explicitProxy(), false)
++	if group == nil {
++		return DoHRoute{}
++	}
++	chain := tracked.Chains()
++	for i := 1; i < len(chain); i++ {
++		if chain[i] == group.Name() {
++			return DoHRoute{group: group, node: chain[i-1]}
++		}
++	}
++	return DoHRoute{}
++}
++
++func (d *DNSDialer) DialDoHBackup(ctx context.Context, network, addr string, failed DoHRoute, trace uint64) (net.Conn, error) {
++	if failed.group == nil || !strings.Contains(network, "tcp") {
++		return nil, fmt.Errorf("DoH backup requires a Smart TCP route")
++	}
++	return d.dialContext(ctx, network, addr, failed, trace)
++}
++
++func (d *DNSDialer) dialDoHBackup(ctx context.Context, proxy C.ProxyAdapter, metadata *C.Metadata, failed DoHRoute, trace uint64) (C.Conn, error) {
++	group, selectors := smartDoHGroup(proxy, true)
++	if group == nil || group != failed.group {
++		return nil, fmt.Errorf("DoH Smart route changed after using %s", failed)
++	}
++	conn, err := group.DialDoHBackup(ctx, metadata, failed.node, trace, func(ctx context.Context, candidate C.Proxy, target *C.Metadata) (C.Conn, error) {
++		if candidate.IsL3Protocol(target) {
++			// Parallel Smart dials share the selection metadata. Only the L3
++			// candidate needs a copy with the bootstrap IP and no hostname.
++			resolved := *target
++			if err := d.resolveDNSDestination(ctx, &resolved); err != nil {
++				return nil, err
++			}
++			target = &resolved
++		}
++		return candidate.DialContext(ctx, target)
++	})
++	if err != nil {
++		return nil, err
++	}
++	for i := len(selectors) - 1; i >= 0; i-- {
++		conn.AppendToChains(selectors[i])
++	}
++	return conn, nil
++}

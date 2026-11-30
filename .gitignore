@@ -1,0 +1,9 @@
+# Generated source snapshots, object cache, binaries and acceptance evidence.
+/.runtime/
+
+# Python bytecode.
+__pycache__/
+*.py[cod]
+
+# macOS metadata.
+.DS_Store

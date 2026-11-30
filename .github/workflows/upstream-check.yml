@@ -1,0 +1,32 @@
+name: Observe direct Smart upstream
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Resolve and compare the direct upstream
+        run: |
+          mkdir -p .runtime
+          python3 Scripts/maintain.py fetch > .runtime/upstream.json
+          smart_candidate_sha=$(python3 -c 'import json; print(json.load(open(".runtime/upstream.json"))["head"])')
+          python3 Scripts/maintain.py compare --commit "$smart_candidate_sha" --output .runtime/upstream-review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-upstream-review
+          path: |
+            .runtime/upstream.json
+            .runtime/upstream-review/
+          if-no-files-found: error

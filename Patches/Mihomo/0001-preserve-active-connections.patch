@@ -1,0 +1,25 @@
+Origin: https://github.com/qoli/mihomo-Alpha/commit/efe02b912675b426d31e80967f8d03be09acc03c
+Subject: 只因新 winner 成功不得關閉既有連線。
+Contracts: SC-01
+Retire-When: 上游勝者切換與既有串流保留具備等價契約，並通過長連線外部驗證。
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index f98c862dedadf4b60128153fd5fd04516eb07776..0ce4dc49e3ac6aaf29aceb7ef75be6b83f89f29e 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -330,7 +330,6 @@ func (s *Smart) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 				finalErr = err
+ 			} else {
+ 				s.store.StoreUnwrapResult(s.Name(), s.configName, metadata.SmartTarget, asnNumber, metadata.WildcardTarget, []C.Proxy{p})
+-				s.closeSameConnection(metadata, p.Name(), metadata.SmartTarget, asnNumber, false)
+ 				s.onDialSuccess()
+ 				return s.WrapConnWithMetric(c, p, metadata, connectTime), nil
+ 			}
+@@ -392,7 +391,6 @@ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
+ 			}
+ 
+ 			s.store.StoreUnwrapResult(s.Name(), s.configName, metadata.SmartTarget, asnNumber, metadata.WildcardTarget, []C.Proxy{proxy})
+-			s.closeSameConnection(metadata, proxy.Name(), metadata.SmartTarget, asnNumber, false)
+ 			s.onDialSuccess()
+ 			return s.WrapPacketConnWithMetric(pc, proxy, metadata, connectTime), nil
+ 		}

@@ -1,0 +1,135 @@
+# Mihomo Smart 維護 SOP
+
+狀態：Active。Owner：此獨立維護目錄。
+
+## 取自 SyncnextHybrid 的原則
+
+參考固定版本的 [維護 SOP](https://github.com/qoli/SyncnextHybrid/blob/4bf3974ad8a82e7622146da2032c012c34555091/Docs/HYBRID_MAINTENANCE_SOP.md)
+與 [Patch runner](https://github.com/qoli/SyncnextHybrid/blob/4bf3974ad8a82e7622146da2032c012c34555091/Scripts/apply-patches.sh)。
+採用完整 pin、唯一 series、bytes manifest、兩次重播、行為審查及上游等價取代後退役。
+其原始 runner 會 reset／clean submodule；本工具改用裸物件快取、獨立 index 及全新 source snapshot。
+任何既有 checkout 都只是明確指定的唯讀輸入，不建立或切換產品分支／worktree。
+
+有三點不能機械照搬：Aether 預設追正式 release，Smart 的直接上游則是 Alpha 分支，
+所以每次先把分支解析為完整 SHA，再以候選驗證；Mihomo 的私有選路狀態沒有可直接搬到
+外層 wrapper 的公開介面，因此仍需要明確 Patch；本目錄不繼承 Hybrid 每次都重新批准
+既有相容適配的流程，保留既有契約的維護可正常執行，改變產品行為才需提出具體決策。
+
+## 責任及權威
+
+- 直接上游只認 `https://github.com/vernesong/mihomo.git` 的 `Alpha`。
+  MetaCubeX 是其傳遞來源，不另做第二條定期 merge 線。緊急修正若尚未進入直接上游，
+  以具名臨時 Patch 記錄來源、必要性與退出條件。
+- 此目錄擁有上游 pin、必要 Smart 行為補丁、契約測試、來源重現及未來的分發政策。
+- localClash 擁有訂閱、配置生成、節點池、核心選擇及 runtime；LuCI 擁有 OpenWrt 接管。
+  不把網站名單、池準備、fw4／nft／uci／ip rule 或產品 UI 放進核心 Patch。
+- `Upstream.lock.json` 的 upstream 是目前可重播 pin，不表示 router 正在使用該提交。
+  reproduction 的 reference_commit 保存遷移來源；expected_tree 是此 pin 加現行 Patch、
+  root-owned 測試後的完整 tree 證據。migration_candidate 是觀測快照，fetch 不會改它。
+- `series` 是套用順序的唯一來源；registry 只記責任、契約、來源及退出條件。
+  manifest 綁定 pin、series、Patch、契約及測試輸入；不是數位簽章。
+- `Tests/Contracts` 擁有行為回歸，從 Patch 中分離。來源快照只在驗證時注入這些測試。
+  退役 Patch 不自動移除測試；上游改變內部介面時，可適配 test access，保留行為斷言。
+
+## 日常變更
+
+一般產品需求先判斷 owning layer。真正必須改 Smart 的需求，先界定可觀察行為、失敗語意、
+必要 hook 及上游退出條件，再修改 Patch。不要先改生成目錄，最後才決定保留哪些差異。
+
+每份 Patch 承擔同一責任，允許有依賴。初始 14 份是凍結的歷史導入，升級後應按目前責任
+合併、縮小或退役，不永久維持舊 commit 形狀。沒有任意的 Patch 數量或行數上限。
+拆分依據是獨立退役、共享狀態與測試責任，不是為了讓 Git 顯示比較少衝突。
+
+修改完成後同步 registry／必要契約與測試，人工檢查 diff，再明確執行：
+
+```sh
+python3 Scripts/maintain.py refresh-manifest
+python3 Scripts/maintain.py verify
+python3 -m unittest discover -s Tests -p 'test_*.py' -v
+```
+
+`verify` 不會自動重算 hash，避免把未知 bytes 變成合法輸入。
+
+## 上游候選
+
+```sh
+python3 Scripts/maintain.py fetch
+# 從 fetch 回傳的 head 取完整 SHA，以下以 <SHA> 表示。
+python3 Scripts/maintain.py compare --commit <SHA> --output .runtime/review-001
+python3 Scripts/maintain.py replay --commit <SHA> --output .runtime/candidate-001
+```
+
+fetch 只從直接上游取得目前 pin 與最新 Alpha 物件；網路失敗就回報失敗，不改用舊結果。
+離線匯入必須明確使用 `fetch --source-repo PATH`，不把該匯入聲稱為本輪遠端核對。
+裸快取沒有工作分支，replay 不執行 merge、reset、clean、切換既有 checkout 或建立 patched commit。
+快取用 `refs/maintenance/*` 保護 pin、觀測提交及重播 tree，支援增量 fetch 與 Git GC；
+這些是物件快取索引，不是 `refs/heads` 分支，也不代表已採用候選。
+
+compare 保留完整 diff、提交列表、所有變更路徑及每份 Patch 的共享依賴審查範圍。
+路徑不重疊仍不代表安全。replay 從乾淨 pin 依序執行嚴格的 `git apply --index --check`
+及 apply，兩個全新快照必須得到同一 tree。鎖定基準另要求與 expected_tree 相同。
+輸出目錄已存在就拒絕覆寫；第一個失敗 Patch、原始 Git 錯誤和部分快照保留，後續不執行。
+不使用 three-way、fuzz、忽略 whitespace、跳過 Patch 或退回舊 binary 掩蓋失敗。
+
+每個受影響契約都記錄以下一種處置，附實際證據：
+
+| 處置 | 必須證明的事 |
+|---|---|
+| 保留 | 上游尚未等價提供，既有必要責任仍成立 |
+| 上游等價取代 | 同一行為斷言與必要外部驗證在無該 Patch 時仍成立 |
+| 適配 | 只調整介面或整合位置，既有行為及失敗語意保留 |
+| 明確退役 | 功能需求確實改變，取得具體決定，不以測試刪除代替 |
+
+自動化只生成 `needs-review`，不猜測等價性、不更新 pin，也不自動開 PR／推送／發版。
+
+## Patch 失效及退役
+
+保留原失敗 run，在新的輸出目錄調查。先讀 upstream diff 及原契約，分清文字衝突、
+介面改動與行為衝突。例：新 winner 關閉舊串流、新 response probe 封鎖 403，都是
+行為差異；不能用成功套用或改測試期待值來接受。
+
+從候選乾淨快照重建最小 Patch，正式保存 `.patch` 及 metadata。生成目錄中的手工實驗
+只有取證用途，不是交付物。再次從乾淨 pin 重播並測試；不要在 dirty source 上繼續疊改。
+現有已授權行為的相容適配不必反覆詢問。若只能透過改變契約才能前進，整理實際替代方案、
+成本及驗證缺口，保留上一個 pin，讓使用者對具體結果作決定。
+
+上游已取代時先移除該 Patch 的候選副本，保留 root-owned 契約測試，證明仍通過後才退役。
+修改 series、registry、manifest 與相關狀態；歷史由 Git 保存，不建立另一份累積 changelog。
+
+## 驗證與採用
+
+| 層次 | 現有入口 | 能支持的聲明 |
+|---|---|---|
+| 維護工具 | Python unittest、verify | hash、順序、衝突、不可覆寫及報告流程 |
+| 重現 | replay 的兩個 source tree | 同 pin／輸入可重現，初始基準與舊 fork Go tree 相同 |
+| 本機回歸 | test --suite focused / race | 明列的選舉、冷卻、快取、模型排程與目的 IP 回歸 |
+| 完整套件 | test --suite full | 一般與 with_gvisor 的 Go 套件結果，保留 skip 與失敗 |
+| 建置 | test --suite build | host binary、內嵌版本、SHA-256 與建置日誌 |
+| 產品驗收 | localClash／LuCI 的選測流程 | 指定版本、環境與外部 oracle 的實際行為 |
+
+```sh
+python3 Scripts/maintain.py test --workspace .runtime/candidate-001 --suite focused
+python3 Scripts/maintain.py test --workspace .runtime/candidate-001 --suite race
+python3 Scripts/maintain.py test --workspace .runtime/candidate-001 --suite full
+python3 Scripts/maintain.py test --workspace .runtime/candidate-001 --suite build
+```
+
+命令、環境設定與 suite 名稱由 `Tests/commands.json` 定義，不在腳本複製另一份。
+每個 suite 使用新的輸出目錄並保存首次失敗，沒有自動重試；重試用新的 replay run。
+結果記錄上游 SHA、manifest、tree、runner SHA、Go toolchain、原始命令及日誌。
+binary 版本由上游 SHA 與 manifest hash 組成，建置結果另記資產 SHA-256。
+Go 命令明確使用 `-buildvcs=false`，避免把外層維護 repo 的 VCS 狀態誤當成生成核心的來源；
+實際來源由上述 pin、manifest 及 tree 識別。
+
+目前 SC-06 的 50 候選離線實驗尚未轉成 checked-in contract test；SC-01 的外部長串流、
+CI-01 的完整包裝／UPX／rolling 與真實 router 同樣需要獨立證據。focused 通過不補齊這些缺口。
+涉及 iStoreOS 時，從 localClash 的 `.codex/skills/localclash-istoreos-test/SKILL.md`
+選測，使用可拋棄 QEMU、正式入口與獨立外部 oracle；不操作正式 router 補做驗收。
+
+只有候選適配、行為審查及適用驗證完成後，才在同一維護變更更新 upstream commit/tree、
+expected_tree、Patch、測試及 evidence。若來源／驗證範圍改變，同時更新 reproduction 的
+status／meaning，保留 reference_commit 作為初始遷移的歷史來源。不得把候選 tree 的 hash
+抄進 lock 就宣稱驗收完成。尚未通過的項目繼續明示，採用決定與測試結果分開。
+
+發布、推送、安裝及切換 localClash runtime 是另外的操作，不由 pin 更新隱含授權。
+目前已初始化為本地 Git repository，初始分支為 main；尚未設定遠端或啟用兩份 workflow。

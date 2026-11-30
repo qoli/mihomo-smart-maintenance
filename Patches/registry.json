@@ -1,0 +1,206 @@
+{
+  "0001-preserve-active-connections.patch": {
+    "origin_commit": "efe02b912675b426d31e80967f8d03be09acc03c",
+    "purpose": "只因新 winner 成功不得關閉既有連線。",
+    "contracts": [
+      "SC-01"
+    ],
+    "retire_when": "上游勝者切換與既有串流保留具備等價契約，並通過長連線外部驗證。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go"
+    ]
+  },
+  "0002-coordinate-successful-elections.patch": {
+    "origin_commit": "5f29934a07ff4589fc9d821dd6699d137e30bd6e",
+    "purpose": "以成功撥號協調選舉，區分取消與端點政策。",
+    "contracts": [
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "上游提供等價選舉、快取身分與失敗分類，既有契約測試仍通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_selection.go"
+    ]
+  },
+  "0003-monitor-and-trace-connections.patch": {
+    "origin_commit": "48e6b0c316f4ca32f94cd68fdc2235fd0238db12",
+    "purpose": "建立既有 tracker 的持續觀測與分階段 timing。",
+    "contracts": [
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "上游提供等價且不破壞 relay 快路徑的觀測與診斷。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_observability.go"
+    ]
+  },
+  "0004-preserve-dns-mapped-tcp-destination.patch": {
+    "origin_commit": "ab65458476de55da11da87e86586de9fee579cc8",
+    "purpose": "規則仍可使用域名，TCP 撥號保留已知真實 IP。",
+    "contracts": [
+      "DT-01"
+    ],
+    "retire_when": "上游 TCP 使用等價 Pure 語意，SOCKS wire 回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "tunnel/tunnel.go"
+    ]
+  },
+  "0005-recover-stalled-smart-doh.patch": {
+    "origin_commit": "fd98888897dea82a8aa97436cb0de170e4f8c71e",
+    "purpose": "同一查詢期限內處理 Smart TCP DoH 靜默。",
+    "contracts": [
+      "SC-06"
+    ],
+    "retire_when": "上游具備同查詢備援與 client 替換契約，50 候選靜默回驗仍通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/selector.go",
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_doh.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "dns/doh.go",
+      "dns/doh_smart.go",
+      "tunnel/dns_dialer.go",
+      "tunnel/dns_smart.go"
+    ]
+  },
+  "0006-keep-model-updates-scheduled.patch": {
+    "origin_commit": "70b29c87fa7a4ef18378039b5c6568917ebe60a0",
+    "purpose": "啟動模型更新失敗後仍保留排程。",
+    "contracts": [
+      "SC-07"
+    ],
+    "retire_when": "上游啟動失敗及下個排程回歸均通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "component/updater/update_lgbm.go"
+    ]
+  },
+  "0007-reselect-sustained-slow-video.patch": {
+    "origin_commit": "f2eb0e6d9c8c4b4406a6b4b106f1295d144c2ef7",
+    "purpose": "只對已確認的影片持續低吞吐執行關閉與冷卻。",
+    "contracts": [
+      "SC-04"
+    ],
+    "retire_when": "上游等價處置影片，並保留一般低吞吐及 UDP 冷卻範圍。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "tunnel/statistic/tracker.go"
+    ]
+  },
+  "0008-preserve-priority-and-streams.patch": {
+    "origin_commit": "003382c9882a5babd176bb6b36981f7c13a931ce",
+    "purpose": "保留倍率先發、回升重選與一般既有串流。",
+    "contracts": [
+      "SC-01",
+      "SC-02",
+      "SC-03",
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "上游等價保留優先層與串流，期限及回升回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "component/smart/memory.go"
+    ]
+  },
+  "0009-require-udp-capability.patch": {
+    "origin_commit": "70dcb22d14d614442d20815515c5b47f6eff3593",
+    "purpose": "所有自動 UDP 候選分支均須支援 UDP。",
+    "contracts": [
+      "SC-02",
+      "SC-04"
+    ],
+    "retire_when": "上游所有放寬分支及等待者的 UDP 能力回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go"
+    ]
+  },
+  "0010-separate-tcp-udp-elections.patch": {
+    "origin_commit": "2aa4c057fe8527e2d3554ae1abf40ff5b112e76c",
+    "purpose": "TCP 與 UDP 不共用進行中選舉。",
+    "contracts": [
+      "SC-02"
+    ],
+    "retire_when": "上游提供等價協定隔離，跨協定並發回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_selection.go"
+    ]
+  },
+  "0011-budget-udp-candidate-dials.patch": {
+    "origin_commit": "a1c312edc5896b944a85bb30ccf684177bb1ba70",
+    "purpose": "在原請求期限內為後續 UDP 候選保留撥號時間。",
+    "contracts": [
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "上游候選預算及期限分類回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go"
+    ]
+  },
+  "0012-isolate-destination-families.patch": {
+    "origin_commit": "739ecb57e023d994d57c2b7b6840687800c8e81a",
+    "purpose": "IPv4、IPv6 與主機名不共用進行中等待鍵。",
+    "contracts": [
+      "SC-02"
+    ],
+    "retire_when": "上游保持相同地址家族語意，IPv6 失敗不阻塞 IPv4 的回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_selection.go"
+    ]
+  },
+  "0013-veto-unanswered-udp-exits.patch": {
+    "origin_commit": "3efcc30ca710fca2a9c432ac499f5d28ea7d7ef7",
+    "purpose": "UDP/443 無回包只否決後續自動出口，保留已交付 association。",
+    "contracts": [
+      "SC-02",
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "上游具備等價協定專屬否決與可觀測狀態，受控封包回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_udp_no_response.go"
+    ]
+  },
+  "0014-reselect-udp-cooled-before-delivery.patch": {
+    "origin_commit": "f8ce6e99286387496fc58f5b792f2cc9e2fc20d6",
+    "purpose": "交付前冷卻須完成原選舉並沿用原 context 重選。",
+    "contracts": [
+      "SC-02",
+      "SC-03",
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "上游等價處理交付前資格失效，等待者、取消及期限回歸通過。",
+    "status": "legacy-captured",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_selection.go"
+    ]
+  }
+}

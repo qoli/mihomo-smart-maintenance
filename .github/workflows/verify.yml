@@ -1,0 +1,45 @@
+name: Verify pinned Smart source
+
+on:
+  pull_request:
+  push:
+    paths:
+      - 'Upstream.lock.json'
+      - 'Patches/**'
+      - 'Contracts/**'
+      - 'Tests/**'
+      - 'Scripts/**'
+      - 'Distribution/**'
+      - '.github/workflows/verify.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: false
+      - run: python3 -m unittest discover -s Tests -p 'test_*.py' -v
+      - run: python3 Scripts/maintain.py verify
+      - run: python3 Scripts/maintain.py fetch
+      - run: python3 Scripts/maintain.py replay --output .runtime/ci
+      - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite focused
+      - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinned-source-evidence
+          path: |
+            .runtime/ci/report.json
+            .runtime/ci/tests-*/report.json
+            .runtime/ci/tests-*/*.log
+          if-no-files-found: error

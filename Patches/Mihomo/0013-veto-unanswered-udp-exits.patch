@@ -1,0 +1,295 @@
+Origin: https://github.com/qoli/mihomo-Alpha/commit/3efcc30ca710fca2a9c432ac499f5d28ea7d7ef7
+Subject: UDP/443 無回包只否決後續自動出口，保留已交付 association。
+Contracts: SC-02, SC-04, SC-05
+Retire-When: 上游具備等價協定專屬否決與可觀測狀態，受控封包回歸通過。
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index c8e0d930cbf38a928c0ac371a96e8fe8cd4eccc1..d87e7c4b7f66447cbad05a0fd29fafe521122ef5 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -271,7 +271,7 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 	if metadata.NetWork == C.UDP && !proxy.SupportUDP() {
+ 		return smartDialSelection{}, fmt.Errorf("smart selection winner %q does not support UDP for %s", winner, metadata.SmartTarget)
+ 	}
+-	if metadata.WildcardTarget == smartVideoWildcard &&
++	if (metadata.NetWork == C.UDP || metadata.WildcardTarget == smartVideoWildcard) &&
+ 		s.activeNodeCoolingDown(winner, metadata.WildcardTarget, metadata.NetWork, time.Now()) {
+ 		return smartDialSelection{}, fmt.Errorf("smart selection winner %q is cooling down for %s", winner, metadata.WildcardTarget)
+ 	}
+@@ -309,6 +309,9 @@ func (s *Smart) updateDialWinner(metadata *C.Metadata, selection smartDialSelect
+ 		}
+ 		s.storeDialWinner(metadata, selection.asnNumber, proxy, higher)
+ 	} else if selection.cached != nil {
++		if metadata.NetWork == C.UDP && s.activeNodeCoolingDown(proxy.Name(), metadata.WildcardTarget, C.UDP, time.Now()) {
++			return
++		}
+ 		target, _ := smartWinnerCacheScope(metadata, selection.asnNumber)
+ 		s.store.TouchUnwrapResult(s.Name(), s.configName, target, selection.cached)
+ 	}
+@@ -415,6 +418,11 @@ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
+ 				continue
+ 			}
+ 
++			if s.selected.Load() == "" && s.activeNodeCoolingDown(proxy.Name(), metadata.WildcardTarget, C.UDP, time.Now()) {
++				_ = pc.Close()
++				finalErr = fmt.Errorf("smart UDP exit %q is cooling down for %s", proxy.Name(), metadata.WildcardTarget)
++				break
++			}
+ 			s.updateDialWinner(metadata, selection, proxy)
+ 			s.onDialSuccess()
+ 			winner = proxy.Name()
+@@ -590,6 +598,7 @@ func (s *Smart) MarshalJSON() ([]byte, error) {
+ 		"preferASN":         s.preferASN,
+ 		"tolerance":         s.tolerance,
+ 		"videoDegradations": s.videoDegradations(time.Now(), proxies),
++		"udpNoResponses":    s.udpNoResponses(time.Now(), proxies),
+ 	})
+ }
+ 
+@@ -619,7 +628,7 @@ func (s *Smart) proxyEligibility(metadata *C.Metadata) smartProxyEligibility {
+ }
+ 
+ func (e smartProxyEligibility) cooling(name string) bool {
+-	return e.metadata.WildcardTarget == smartVideoWildcard &&
++	return (e.metadata.NetWork == C.UDP || e.metadata.WildcardTarget == smartVideoWildcard) &&
+ 		e.smart.activeNodeCoolingDown(name, e.metadata.WildcardTarget, e.metadata.NetWork, e.now)
+ }
+ 
+@@ -1775,6 +1784,11 @@ func (s *Smart) registerPacketClosureMetricsCallback(pc C.PacketConn, proxy C.Pr
+ 			info := tracker.Info()
+ 			uploadTotal := info.UploadTotal.Load()
+ 			downloadTotal := info.DownloadTotal.Load()
++			if downloadTotal == 0 && s.unansweredUDPCoolingDown(proxy.Name(), metadata.WildcardTarget, time.Now()) {
++				// Do not turn confirmed unanswered UDP into a nil-error success,
++				// or feed it into host-failure actions shared with TCP.
++				return
++			}
+ 			connectionDuration := time.Since(info.Start).Milliseconds()
+ 			maxUploadRate := info.MaxUploadRate.Load()
+ 			maxDownloadRate := info.MaxDownloadRate.Load()
+diff --git a/adapter/outboundgroup/smart_active_monitor.go b/adapter/outboundgroup/smart_active_monitor.go
+index c7f5b05b60e431ba3059d5c0e3ce1eeb550f4b09..b26b49bb3a16f8da5d52cb582bf537211155124f 100644
+--- a/adapter/outboundgroup/smart_active_monitor.go
++++ b/adapter/outboundgroup/smart_active_monitor.go
+@@ -28,9 +28,10 @@ const (
+ )
+ 
+ type smartActiveMonitor struct {
+-	mu          sync.Mutex
+-	connections map[*smartMonitoredTraffic]struct{}
+-	evidence    map[smartDegradationKey]smartDegradationEvidence
++	mu            sync.Mutex
++	connections   map[*smartMonitoredTraffic]struct{}
++	evidence      map[smartDegradationKey]smartDegradationEvidence
++	unansweredUDP map[smartDegradationKey]smartDegradationEvidence
+ }
+ 
+ type smartDegradationEvidence struct {
+@@ -60,21 +61,22 @@ type smartMonitoredTraffic struct {
+ 	tracker        statistic.Tracker
+ 	videoCDN       bool
+ 
+-	mu               sync.Mutex
+-	closed           bool
+-	observing        bool
+-	signaled         bool
+-	observation      uint64
+-	startedAt        time.Time
+-	lastReadAt       time.Time
+-	uploadBaseline   int64
+-	downloadBaseline int64
+-	uploadTotal      int64
+-	downloadTotal    int64
+-	lastSample       time.Time
+-	slowSince        time.Time
+-	slowUpload       int64
+-	slowDownload     int64
++	mu                    sync.Mutex
++	closed                bool
++	observing             bool
++	signaled              bool
++	observation           uint64
++	startedAt             time.Time
++	lastReadAt            time.Time
++	uploadBaseline        int64
++	downloadBaseline      int64
++	uploadTotal           int64
++	downloadTotal         int64
++	lastSample            time.Time
++	slowSince             time.Time
++	slowUpload            int64
++	slowDownload          int64
++	udpNoResponseSignaled bool
+ }
+ 
+ func (s *Smart) startActiveConnectionMonitor() {
+@@ -114,7 +116,7 @@ func (s *Smart) monitorActiveConnection(conn C.Conn, proxy C.Proxy, metadata *C.
+ }
+ 
+ func (s *Smart) monitorActivePacketConnection(conn C.PacketConn, proxy C.Proxy, metadata *C.Metadata) C.PacketConn {
+-	if metadata == nil || metadata.NetWork != C.UDP || metadata.DstPort != 443 || metadata.Type == C.INNER || metadata.WildcardTarget != smartVideoWildcard {
++	if metadata == nil || metadata.NetWork != C.UDP || metadata.DstPort != 443 || metadata.Type == C.INNER || metadata.WildcardTarget == "" {
+ 		return conn
+ 	}
+ 	traffic := s.trackActiveTraffic(proxy, metadata)
+@@ -142,11 +144,12 @@ func smartWinnerCacheScope(metadata *C.Metadata, asnNumber string) (string, stri
+ 
+ func (s *Smart) storeDialWinner(metadata *C.Metadata, asnNumber string, proxy C.Proxy, eligibleHigher map[string]struct{}) {
+ 	target, cacheASN := smartWinnerCacheScope(metadata, asnNumber)
+-	if metadata.WildcardTarget == smartVideoWildcard {
++	if metadata.NetWork == C.UDP || metadata.WildcardTarget == smartVideoWildcard {
+ 		s.activeMonitor.mu.Lock()
+ 		defer s.activeMonitor.mu.Unlock()
+-		key := smartDegradationKey{node: proxy.Name(), wildcard: smartVideoWildcard, network: metadata.NetWork}
+-		if time.Now().Before(s.activeMonitor.evidence[key].confirmedUntil) {
++		key := smartDegradationKey{node: proxy.Name(), wildcard: metadata.WildcardTarget, network: metadata.NetWork}
++		now := time.Now()
++		if now.Before(s.activeMonitor.evidence[key].confirmedUntil) || now.Before(s.activeMonitor.unansweredUDP[key].confirmedUntil) {
+ 			return
+ 		}
+ 	}
+@@ -213,6 +216,17 @@ func (c *smartMonitoredTraffic) observeTotals(uploadTotal, downloadTotal int64,
+ 	downloadDelta := downloadTotal - c.downloadTotal
+ 	c.uploadTotal = uploadTotal
+ 	c.downloadTotal = downloadTotal
++	if c.metadata != nil && c.metadata.NetWork == C.UDP {
++		// A UDP association with no response is different from an established
++		// flow that is idle between datagrams. Keep the existing flow alive;
++		// this observation only vetoes this exit for subsequent selections.
++		if c.startedAt.IsZero() && uploadTotal >= smartMonitorMinUploadBytes {
++			c.startedAt = now
++		}
++		if !c.videoCDN {
++			return
++		}
++	}
+ 	if c.videoCDN {
+ 		c.observeVideoTraffic(uploadDelta, downloadDelta, now)
+ 		return
+@@ -254,7 +268,21 @@ func (c *smartMonitoredTraffic) observeVideoTraffic(uploadDelta, downloadDelta i
+ func (c *smartMonitoredTraffic) sample(now time.Time) (smartMonitorSignal, bool) {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+-	if c.closed || c.signaled {
++	if c.closed {
++		return smartMonitorSignal{}, false
++	}
++	if c.metadata != nil && c.metadata.NetWork == C.UDP {
++		if !c.udpNoResponseSignaled && !c.startedAt.IsZero() && c.downloadTotal == 0 && now.Sub(c.startedAt) >= smartMonitorNoResponseAfter {
++			c.udpNoResponseSignaled = true
++			c.observation++
++			return smartMonitorSignal{reason: "no-response-after-write", observation: c.observation,
++				duration: now.Sub(c.startedAt), uploadBytes: c.uploadTotal}, true
++		}
++		if !c.videoCDN {
++			return smartMonitorSignal{}, false
++		}
++	}
++	if c.signaled {
+ 		return smartMonitorSignal{}, false
+ 	}
+ 	if c.videoCDN {
+@@ -332,6 +360,10 @@ func (s *Smart) sampleActiveConnections(now time.Time) {
+ }
+ 
+ func (s *Smart) handleActiveDegradation(conn *smartMonitoredTraffic, signal smartMonitorSignal, now time.Time) {
++	if conn.metadata != nil && conn.metadata.NetWork == C.UDP && signal.reason == "no-response-after-write" {
++		s.denyUnansweredUDP(conn, signal, now)
++		return
++	}
+ 	if conn.videoCDN && s.selected.Load() != "" {
+ 		return
+ 	}
+@@ -399,7 +431,7 @@ func (s *Smart) activeNodeCoolingDown(proxyName, wildcardTarget string, network
+ 	key := smartDegradationKey{node: proxyName, wildcard: wildcardTarget, network: network}
+ 	s.activeMonitor.mu.Lock()
+ 	defer s.activeMonitor.mu.Unlock()
+-	return now.Before(s.activeMonitor.evidence[key].confirmedUntil)
++	return now.Before(s.activeMonitor.evidence[key].confirmedUntil) || now.Before(s.activeMonitor.unansweredUDP[key].confirmedUntil)
+ }
+ 
+ type smartVideoDegradation struct {
+diff --git a/adapter/outboundgroup/smart_udp_no_response.go b/adapter/outboundgroup/smart_udp_no_response.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..8597a6ce10755ee3d7ea6da26b18762a4e96b629
+--- /dev/null
++++ b/adapter/outboundgroup/smart_udp_no_response.go
+@@ -0,0 +1,78 @@
++package outboundgroup
++
++import (
++	"sort"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
++)
++
++// Unanswered UDP is negative evidence for future selections. It does not
++// change association/election lifetimes, close trackers, or enter the shared
++// TCP/UDP host-failure records. Eligibility overrides even a shared winner.
++func (s *Smart) denyUnansweredUDP(conn *smartMonitoredTraffic, signal smartMonitorSignal, now time.Time) {
++	if s.selected.Load() != "" {
++		return
++	}
++	key := smartDegradationKey{node: conn.proxyName, wildcard: conn.wildcardTarget, network: C.UDP}
++	s.activeMonitor.mu.Lock()
++	if now.Before(s.activeMonitor.unansweredUDP[key].confirmedUntil) {
++		s.activeMonitor.mu.Unlock()
++		return
++	}
++	if s.activeMonitor.unansweredUDP == nil {
++		s.activeMonitor.unansweredUDP = make(map[smartDegradationKey]smartDegradationEvidence)
++	}
++	for oldKey, evidence := range s.activeMonitor.unansweredUDP {
++		if !now.Before(evidence.confirmedUntil) {
++			delete(s.activeMonitor.unansweredUDP, oldKey)
++		}
++	}
++	until := now.Add(smartMonitorCooldown)
++	s.activeMonitor.unansweredUDP[key] = smartDegradationEvidence{observedAt: now, confirmedUntil: until}
++	s.activeMonitor.mu.Unlock()
++	log.Warnln("[SmartMonitor] Denied unanswered UDP exit: group=[%s] node=[%s] wildcard=[%s] target=[%s] duration=[%s] upload=[%d] until=[%s]",
++		s.Name(), conn.proxyName, conn.wildcardTarget, conn.target, signal.duration, signal.uploadBytes, until.Format(time.RFC3339))
++}
++
++func (s *Smart) unansweredUDPCoolingDown(proxyName, wildcardTarget string, now time.Time) bool {
++	key := smartDegradationKey{node: proxyName, wildcard: wildcardTarget, network: C.UDP}
++	s.activeMonitor.mu.Lock()
++	defer s.activeMonitor.mu.Unlock()
++	return now.Before(s.activeMonitor.unansweredUDP[key].confirmedUntil)
++}
++
++type smartUDPNoResponse struct {
++	Node       string    `json:"node"`
++	Wildcard   string    `json:"wildcard"`
++	ObservedAt time.Time `json:"observed_at"`
++	Until      time.Time `json:"until"`
++}
++
++func (s *Smart) udpNoResponses(now time.Time, proxies []C.Proxy) []smartUDPNoResponse {
++	entries := make([]smartUDPNoResponse, 0)
++	s.activeMonitor.mu.Lock()
++	defer s.activeMonitor.mu.Unlock()
++	members := make(map[string]bool, len(proxies))
++	for _, proxy := range proxies {
++		members[proxy.Name()] = true
++	}
++	for key, evidence := range s.activeMonitor.unansweredUDP {
++		if !now.Before(evidence.confirmedUntil) {
++			delete(s.activeMonitor.unansweredUDP, key)
++			continue
++		}
++		if !members[key.node] {
++			continue
++		}
++		entries = append(entries, smartUDPNoResponse{Node: key.node, Wildcard: key.wildcard, ObservedAt: evidence.observedAt, Until: evidence.confirmedUntil})
++	}
++	sort.Slice(entries, func(i, j int) bool {
++		if entries[i].Node != entries[j].Node {
++			return entries[i].Node < entries[j].Node
++		}
++		return entries[i].Wildcard < entries[j].Wildcard
++	})
++	return entries
++}

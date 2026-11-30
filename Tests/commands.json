@@ -1,0 +1,97 @@
+{
+  "focused": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "./component/updater",
+        "./tunnel",
+        "-run",
+        "^(TestSmart|TestUnwrapCache|TestLgbmUpdater|TestTCPPreservesDNSMappedDestination)",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "race": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-race",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "./component/updater",
+        "./tunnel",
+        "-run",
+        "^(TestSmart|TestUnwrapCache|TestLgbmUpdater|TestTCPPreservesDNSMappedDestination)",
+        "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "1"
+      }
+    }
+  ],
+  "full": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./...",
+        "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "./...",
+        "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "build": [
+    {
+      "argv": [
+        "go",
+        "build",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "-trimpath",
+        "-ldflags",
+        "-X github.com/metacubex/mihomo/constant.Version={version}",
+        "-o",
+        "{output}/mihomo",
+        "."
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "{output}/mihomo",
+        "-v"
+      ],
+      "env": {}
+    }
+  ]
+}
