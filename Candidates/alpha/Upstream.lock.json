@@ -7,10 +7,10 @@
     "tree": "83df9133904f1c57a3aa7e041832c875a7b6a038"
   },
   "reproduction": {
-    "status": "stage-2-base-contracts",
+    "status": "stage-3-source-candidate",
     "reference_remote": "https://github.com/qoli/mihomo-Alpha.git",
     "reference_commit": "f8ce6e99286387496fc58f5b792f2cc9e2fc20d6",
-    "expected_tree": "65f2594c9be4a2d64faf9524982c295bd67ba475",
+    "expected_tree": "3ec304dd30ad21e75e63eb0868f5e803c776887d",
     "excluded_reference_paths": [
       ".github/workflows/build.yml",
       "AGENTS.md",
@@ -20,12 +20,12 @@
       "docs/fork-intent/smart-connections.md",
       "docs/fork-intent/tcp-destination.md"
     ],
-    "meaning": "最新直接上游的部分遷移候選，涵蓋 DT-01、SC-07 及 SC-01／02／03 的第二階段基礎整合；SC-02／03 與第三階段冷卻的交界仍待接線，不能替換完整舊 Smart 核心。reference_commit 僅記錄原 fork 來源。"
+    "meaning": "最新直接上游的來源遷移候選，涵蓋 DT-01 及 SC-01 至 SC-07 的本機契約；分發、完整套件問題及產品驗收仍待第四階段，尚未提升 root pin。reference_commit 保留歷史 fork 來源。"
   },
   "migration_candidate": {
     "commit": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
     "observed_at": "2026-12-01",
-    "status": "stage-2-base-adapted"
+    "status": "stage-3-adapted"
   },
   "method_reference": {
     "repository": "https://github.com/qoli/SyncnextHybrid",
@@ -33,29 +33,21 @@
     "document": "Docs/HYBRID_MAINTENANCE_SOP.md"
   },
   "scope": {
-    "stage": 2,
+    "stage": 3,
     "status": "partial-migration",
     "included_contracts": [
       "DT-01",
-      "SC-07",
       "SC-01",
       "SC-02",
-      "SC-03"
-    ],
-    "pending_contracts": [
+      "SC-03",
       "SC-04",
       "SC-05",
       "SC-06",
-      "CI-01"
+      "SC-07"
     ],
-    "pending_integrations": {
-      "SC-02": [
-        "SC-04 的影片／UDP 冷卻資格、交付前否決與原 context 重選"
-      ],
-      "SC-03": [
-        "SC-04 專屬冷卻錯誤的分類；SC-05 完整 timing 關聯"
-      ]
-    }
+    "pending_contracts": [
+      "CI-01"
+    ]
   },
   "distribution_reference": null
 }

@@ -3,3 +3,6 @@
 0007-coordinate-successful-elections.patch
 0008-retain-active-streams.patch
 0009-preserve-root-probe-policy.patch
+0010-monitor-and-cool-scoped-exits.patch
+0011-observe-connection-phases.patch
+0012-recover-query-scoped-smart-doh.patch

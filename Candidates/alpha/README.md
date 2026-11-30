@@ -1,8 +1,8 @@
 # Alpha 遷移候選
 
-此目錄是分階段的候選維護副本，目前包含第一階段 DT-01／SC-07，
-以及第二階段 SC-01／02／03 的基礎整合。SC-02／03 與冷卻、完整 timing 的交界
-仍待第三階段接線；不能替換目前正式核心或解讀為整體上游同步完成。
+此目錄是分階段的候選維護副本，已納入 DT-01 及 SC-01 至 SC-07 的本機來源契約，
+包含第三階段的冷卻、timing 與 DoH 接線。分發、完整套件問題及產品驗收仍由第四階段處理；
+目前是部分遷移候選，尚不能替換正式核心。
 實際上游、候選範圍與 tree 由 [Upstream.lock.json](Upstream.lock.json) 擁有，
 [series](Patches/Mihomo/series) 定義本候選的完整 Patch 集。
 
@@ -16,6 +16,7 @@ python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/al
 python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/alpha-001 --suite shared
 python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/alpha-001 --suite race
 python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/alpha-001 --suite shared-gvisor
+python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/alpha-001 --suite consumer
 python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/alpha-001 --suite full
 ```
 
@@ -66,7 +67,7 @@ SC-07 的失敗對照只先抽出可注入 ticks 的測試入口，保留上游�
   實際探測入口保留 StatusTest 的 host 根路徑、403／405 可達及 503 異常語意，
   不安裝 robots.txt／HTTP 回應內容所驅動的地區封鎖策略。
 - 成功換出口及站點 key 變化不關閉串流。一般 TCP/443 的品質清理保留既有傳輸；
-  明確手動封鎖及非一般 TLS 的處置入口保留，影片／UDP 專用冷卻仍待第三階段。
+  明確手動封鎖及非一般 TLS 的處置入口保留；第三階段再接回影片／UDP 專用冷卻。
 
 測試保留原選舉、地址家族、快取身分及競速斷言，適配新版 Store 與測試初始化。
 新增真正 HTTP CONNECT／tracker／逐塊 echo 驗證 A 串流跨過 B 換線及倍率回升後仍完整，
@@ -76,3 +77,41 @@ UDP 新 winner 保留 TCP 串流的案例以受控 association 驗證成功路�
 未修改 production code 的同版上游在串流及 probe 對照失敗，原始結果保存於
 root `.runtime/stage-2/upstream-control.json` 及其 log；沒有修改斷言接受新封鎖語意。
 完整 suite、重播及後續待辦見 [遷移計畫](../../Docs/MIGRATION.md#第二階段結果)。
+
+## 第三階段整合
+
+三份新增 Patch 分別擁有持續監測／冷卻、timing 與同筆 DoH 備援。
+沿用上游的中途 error callbacks、first-write 的 CloseOnce、TCP 丟包增量視窗及 raw relay 排除，
+沒有複製 `common/callback`／`common/net`；新增責任留在 Smart、DNS 與 tracker 的必要 hook。
+
+- SC-04 沿用原採樣／門檻，以 tracker 差分辨識連續慢速影片及 UDP/443 零回包。
+  一般低吞吐 TCP 保留、無回包 TCP 僅警告；影片只關閉確認的 tracker。
+  UDP 否決按 node＋wildcard＋UDP 隔離，保留已交付通道、TCP winner／host-failure 及遲來回包。
+  冷卻資格套用到全部候選分支、follower、撥號前後、winner 寫入／續期；交付前失效先完成 flight，
+  再於原 context 重選，終止錯誤保留冷卻與取消／期限的原因。
+- SC-05 在現有 hooks 補 trace／tracker 關聯及獨立的 proxy-connect、stream-ready、write-to-read。
+  缺少 first-write 保持 `unobserved`，重複寫入不移動起點。測試涵蓋實際 callback log、
+  真實 TCP 解包，以及原 first-read latency／中途錯誤觀測的共享回歸。
+- SC-06 只在自動 Smart 或 selector 鏈上的 HTTPS TCP 查詢啟用一次備援，沿用原查詢後半預算。
+  有效 DNS 回覆才可採用；client／選路仍相同才可提升新 client。舊 HTTP/2 的其他活動請求可繼續。
+  保留上游 dial timeout；查詢取消只清理尚未被 GotConn 採用的握手，該關閉不計節點失敗或假成功。
+  主／備援在啟動 goroutine 前各自複製訊息，避免逾時還原 DNS ID 與背景打包競爭。
+
+DoH 契約使用 50 個實際 loopback HTTP 代理成員及 TLS DNS 端點，涵蓋冷／快取 TLS、
+重用 HTTP/1.1／2、selector、原路較慢仍可成功、兩路靜默、固定成員、並行舊請求、
+回覆前切換 selector／固定成員、CONNECT 靜默與主動取消。沒有以 HTTP/3 wire 測試或正式出口驗收替代。
+
+`consumer` suite 從實際 Smart serializer 產生 JSON，交給固定版本 localClash 的
+`smartVideoDegradations`，核對有效冷卻、上一輪後的新影片證據及 UDP 專屬否決的分離。
+reference SHA 與命令只由 `Tests/commands.json` 定義。測試 fixture／runner 以
+`kind: fixture` 注入 `testdata/` 並納入 manifest，不屬於 Mihomo production package。
+預設取得固定 GitHub commit；明確離線匯入可使用：
+
+```sh
+MIHOMO_LOCALCLASH_SOURCE=/absolute/path/to/localClash \
+  python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/alpha-001 --suite consumer
+```
+
+既有 localClash checkout 只提供 Git 物件，實際消費測試在新 archive 進行。
+網路／匯入失敗會保留原因並終止；不變更來源或改用替代 fixture。
+結果與原始失敗見 [第三階段結果](../../Docs/MIGRATION.md#第三階段結果)。

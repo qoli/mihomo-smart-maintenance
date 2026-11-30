@@ -52,8 +52,7 @@
       "adapter/outboundgroup/smart_dial.go",
       "component/smart/cache.go",
       "component/smart/exit.go"
-    ],
-    "pending_integration": "SC-04 的 UDP／影片冷卻資格及交付前重選留待第三階段；沒有刪除或退役該需求。"
+    ]
   },
   "0008-retain-active-streams.patch": {
     "origin_commit": "efe02b912675b426d31e80967f8d03be09acc03c",
@@ -84,5 +83,72 @@
       "component/smart/response.go",
       "component/smart/exit.go"
     ]
+  },
+  "0010-monitor-and-cool-scoped-exits.patch": {
+    "origin_commit": "48e6b0c316f4ca32f94cd68fdc2235fd0238db12",
+    "origin_commits": [
+      "48e6b0c316f4ca32f94cd68fdc2235fd0238db12",
+      "f2eb0e6d9c8c4b4406a6b4b106f1295d144c2ef7",
+      "003382c9882a5babd176bb6b36981f7c13a931ce",
+      "3efcc30ca710fca2a9c432ac499f5d28ea7d7ef7",
+      "f8ce6e99286387496fc58f5b792f2cc9e2fc20d6"
+    ],
+    "purpose": "從 tracker 差分觀測影片持續低吞吐與 UDP 零回包；維持協定／wildcard 冷卻、既有通道、交付前重選及 localClash 證據介面。",
+    "contracts": [
+      "SC-01",
+      "SC-02",
+      "SC-03",
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "直接上游通過相同門檻、連續影片採樣、實際 UDP 遲回包／自然下一筆重選、冷卻隔離、取消及 producer -> localClash 消費測試。",
+    "status": "adapted",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "tunnel/statistic",
+      "component/smart"
+    ],
+    "integration_notes": "沿用新版 Store、metric/error wrappers 與 loss windows；不複製 common/net 或 callback。手動選擇採不可變字串的原子讀寫。"
+  },
+  "0011-observe-connection-phases.patch": {
+    "origin_commit": "48e6b0c316f4ca32f94cd68fdc2235fd0238db12",
+    "purpose": "在上游既有 first-write/read/close hooks 補回同一 trace 與 tracker ID；保留 unobserved 及原 latency 意義。",
+    "contracts": [
+      "SC-05"
+    ],
+    "retire_when": "上游同時通過時間差、首次寫入缺失／重複、實際 wrapper callback／關聯 log 及原生 TCP relay 解包斷言。",
+    "status": "adapted",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_observability.go",
+      "common/callback",
+      "common/net",
+      "component/smart/tcpstats"
+    ]
+  },
+  "0012-recover-query-scoped-smart-doh.patch": {
+    "origin_commit": "fd98888897dea82a8aa97436cb0de170e4f8c71e",
+    "purpose": "同筆 Smart TCP DoH 查詢在原期限內競速一次備援；有效回覆才可換 client，保留舊 HTTP/2 活動請求及上游 dial timeout。",
+    "contracts": [
+      "SC-03",
+      "SC-05",
+      "SC-06"
+    ],
+    "retire_when": "未套用此 Patch 的直接上游仍通過 50 候選冷／快取 TLS、重用 HTTP/1.1／2、主路較慢可成功、並行舊請求、固定／切換選路、期限／取消與握手釋放契約。",
+    "status": "adapted",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_doh.go",
+      "adapter/outboundgroup/selector.go",
+      "tunnel/dns_dialer.go",
+      "tunnel/dns_smart.go",
+      "dns/doh.go",
+      "dns/doh_smart.go",
+      "adapter/outboundgroup/smart.go",
+      "tunnel/statistic/tracker.go"
+    ],
+    "adaptation_evidence": "首次移植對照可取得備援 DNS，但原 TLS socket 超過查詢預算；握手租用只維持到 GotConn，取消時標記為 query cancellation，不寫節點失敗／假成功統計。race 首輪發現逾時還原 DNS ID 與背景 Pack 共用訊息；主／備援在啟動前各自複製 request。"
   }
 }

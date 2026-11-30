@@ -39,6 +39,11 @@ verify、重播及測試報告均保存 scope，局部通過不提升 pending �
 分發尚未納入時，副本以 `distribution_reference: null` 明確排除舊分發政策；省略欄位則仍要求
 歷史 `Distribution/legacy-build.yml`。這是明確的候選設定，不是讀檔失敗後的替代行為。
 
+`Tests/Contracts` 的全部輸入必須列於 overlays。普通 overlay 只允許 `_test.go`；
+`kind: fixture` 必須從該目錄的 `testdata/` 注入上游 `testdata/`，同樣受 manifest、
+路徑及碰撞檢查保護，不可藉此覆蓋 production Go source。這讓跨專案消費測試的
+runner／測試 fixture 也納入相同重播 tree，沒有另一套未校驗的測試輸入。
+
 ## 日常變更
 
 一般產品需求先判斷 owning layer。真正必須改 Smart 的需求，先界定可觀察行為、失敗語意、
@@ -111,6 +116,7 @@ compare 保留完整 diff、提交列表、所有變更路徑及每份 Patch 的
 | 維護工具 | Python unittest、verify | hash、順序、衝突、不可覆寫及報告流程 |
 | 重現 | replay 的兩個 source tree | 同 pin／輸入可重現，初始基準與舊 fork Go tree 相同 |
 | 本機回歸 | test --suite focused / race | 明列的選舉、冷卻、快取、模型排程與目的 IP 回歸 |
+| 消費介面 | 候選 test --suite consumer | 實際 Smart JSON 交給固定 localClash commit 的消費函式 |
 | 完整套件 | test --suite full | 一般與 with_gvisor 的 Go 套件結果，保留 skip 與失敗 |
 | 建置 | test --suite build | host binary、內嵌版本、SHA-256 與建置日誌 |
 | 產品驗收 | localClash／LuCI 的選測流程 | 指定版本、環境與外部 oracle 的實際行為 |
@@ -129,9 +135,14 @@ binary 版本由上游 SHA 與 manifest hash 組成，建置結果另記資產 S
 Go 命令明確使用 `-buildvcs=false`，避免把外層維護 repo 的 VCS 狀態誤當成生成核心的來源；
 實際來源由上述 pin、manifest 及 tree 識別。
 
-目前 SC-06 的 50 候選離線實驗尚未轉成 checked-in contract test；SC-01 已有本機受控
-CONNECT／tracker／逐塊串流 oracle，正式 router／真實長時間串流、CI-01 的完整包裝／UPX／rolling
-仍需要獨立證據。SC-02／03 的基礎整合也不補齊第三階段的冷卻／timing 接線。
+候選已加入 SC-06 的 50 候選 loopback 契約，以及 SC-01 的受控 CONNECT／tracker／逐塊串流、
+SC-04 的實際 UDP 封包／採樣時鐘及 producer → localClash 消費測試。
+正式 router／真實長時間串流、實際 HTTP/3、CI-01 的完整包裝／UPX／rolling 仍需要獨立證據。
+consumer suite 使用 Python 3.12+（CI 使用 3.14），以固定 commit 的 archive 驗證，
+其 reference SHA 由候選 `Tests/commands.json` 擁有；不操作既有 localClash checkout。
+預設從 GitHub 取得該 commit；可明確設定 `MIHOMO_LOCALCLASH_SOURCE` 匯入本機物件。
+網路／匯入失敗會終止 suite，沒有替代來源重試。Go 版本、來源 tree、fixture hash、
+實際消費命令與結果保存於 suite 的 `localclash/report.json`；這不是 router 驗收。
 涉及 iStoreOS 時，從 localClash 的 `.codex/skills/localclash-istoreos-test/SKILL.md`
 選測，使用可拋棄 QEMU、正式入口與獨立外部 oracle；不操作正式 router 補做驗收。
 

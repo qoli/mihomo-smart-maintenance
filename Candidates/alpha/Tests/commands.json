@@ -23,6 +23,7 @@
         "-buildvcs=false",
         "./adapter/outboundgroup",
         "./component/smart",
+        "./dns",
         "-run",
         "^(TestSmart|TestShouldRecordSmartDialFailure|TestUnwrapCache)",
         "-count=1",
@@ -51,6 +52,7 @@
         "./common/net",
         "./tunnel/statistic",
         "./component/smart/tcpstats",
+        "./dns",
         "-count=1",
         "-v"
       ],
@@ -78,6 +80,7 @@
         "./common/net",
         "./tunnel/statistic",
         "./component/smart/tcpstats",
+        "./dns",
         "-count=1"
       ],
       "env": {
@@ -133,12 +136,45 @@
         "./common/net",
         "./tunnel/statistic",
         "./component/smart/tcpstats",
+        "./dns",
         "-count=1",
         "-v"
       ],
       "env": {
         "CGO_ENABLED": "0"
       }
+    }
+  ],
+  "consumer": [
+    {
+      "argv": [
+        "env",
+        "MIHOMO_SMART_CONSUMER_FIXTURE={output}/consumer-input.json",
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartConsumerWireContract$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "python3",
+        "testdata/maintenance/run_localclash_consumer.py",
+        "--commit",
+        "1d1beddb0375783c544309a602ab3e16944b1d8b",
+        "--fixture",
+        "{output}/consumer-input.json",
+        "--output",
+        "{output}/localclash"
+      ],
+      "env": {}
     }
   ]
 }

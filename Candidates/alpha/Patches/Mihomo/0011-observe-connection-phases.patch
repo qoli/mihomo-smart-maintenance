@@ -1,0 +1,188 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index e208199d..bb4b84b2 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -516,6 +516,8 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ 	c.AppendToChains(s)
+ 
+ 	start := time.Now()
++	timing := newSmartConnectionTiming(s.Name(), proxy.Name(), metadata.SmartTarget,
++		metadata.WildcardTarget, time.Duration(connectTime)*time.Millisecond, start)
+ 
+ 	var firstReadErr atomic.TypedValue[error]
+ 	var firstReadLatency atomic.Int64
+@@ -533,11 +535,18 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ 	}
+ 
+ 	if needHandshake {
+-		c = callback.NewFirstWriteCallBackConn(c, nil)
++		c = callback.NewFirstWriteCallBackConn(c, func(err error) {
++			timing.logEvent(timing.firstWriteEvent(time.Now(), err))
++			if err != nil {
++				observedWriteErr.Store(err)
++			}
++		})
+ 	}
+ 
+ 	c = callback.NewFirstReadCallBackConn(c, func(err error) {
+-		firstReadLatency.Store(time.Since(start).Milliseconds())
++		now := time.Now()
++		firstReadLatency.Store(now.Sub(start).Milliseconds())
++		timing.logEvent(timing.firstReadEvent(now, err))
+ 		if err != nil {
+ 			firstReadErr.Store(err)
+ 		}
+@@ -547,7 +556,7 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ 	return s.registerClosureMetricsCallback(
+ 		c, proxy, metadata, connectTime,
+ 		&firstReadLatency, &firstReadErr,
+-		&observedReadErr, &observedWriteErr,
++		&observedReadErr, &observedWriteErr, timing,
+ 	)
+ }
+ 
+@@ -1201,11 +1210,11 @@ func (s *Smart) logConnectionStats(err error, record *smart.StatsRecord, metadat
+ 		statusStr = "failed"
+ 	}
+ 
+-	log.Debugln("[Smart] Connection status: [%s], Updated weights: (Model: [%s], TCP: [%.4f], UDP: [%.4f], Base: [%.4f], Priority: [%.2f]) "+
++	log.Debugln("[Smart] Connection status: [%s], ID: [%s], Updated weights: (Model: [%s], TCP: [%.4f], UDP: [%.4f], Base: [%.4f], Priority: [%.2f]) "+
+ 		"For (Group: [%s] - Node: [%s] - Network: [%s] - Address: [%s]) "+
+ 		"- Current: (Connect: [%s], Latency: [%s], LossRate: [%.2f%%], Up: [%s], Down: [%s], Max Up Speed: [%s], Max Down Speed: [%s], Duration: [%s]) "+
+ 		"- History: (Success: [%d], Failure: [%d], EMA Connect: [%s], EMA Latency: [%s], Cumul LossRate: [%.2f%%], Total Up: [%s], Total Down: [%s], Max Up Speed: [%s], Max Down Speed: [%s], Avg Duration: [%s])",
+-		statusStr, weightSource, record.Weights[smart.WeightTypeTCP], record.Weights[smart.WeightTypeUDP], baseWeight, priorityFactor,
++		statusStr, metadata.UUID, weightSource, record.Weights[smart.WeightTypeTCP], record.Weights[smart.WeightTypeUDP], baseWeight, priorityFactor,
+ 		s.Name(), proxyName, metadata.NetWork.String(), addressDisplay,
+ 		formatTimeUnit(float64(connectTime)),
+ 		formatTimeUnit(float64(latency)),
+@@ -1496,7 +1505,7 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 		connectTime, latency, uploadTotalMB, downloadTotalMB, maxUploadRateKB, maxDownloadRateKB, connectionDuration, ModelPredicted, lossRate, cumulLossRate)
+ }
+ 
+-func (s *Smart) registerClosureMetricsCallback(c C.Conn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, firstReadLatency *atomic.Int64, firstReadErr *atomic.TypedValue[error], observedReadErr *atomic.TypedValue[error], observedWriteErr *atomic.TypedValue[error]) C.Conn {
++func (s *Smart) registerClosureMetricsCallback(c C.Conn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, firstReadLatency *atomic.Int64, firstReadErr *atomic.TypedValue[error], observedReadErr *atomic.TypedValue[error], observedWriteErr *atomic.TypedValue[error], timing *smartConnectionTiming) C.Conn {
+ 	return callback.NewCloseCallbackConn(c, func() {
+ 		tracker := statistic.DefaultManager.Get(metadata.UUID)
+ 		if tracker != nil {
+@@ -1506,6 +1515,7 @@ func (s *Smart) registerClosureMetricsCallback(c C.Conn, proxy C.Proxy, metadata
+ 			connectionDuration := time.Since(info.Start).Milliseconds()
+ 			maxUploadRate := info.MaxUploadRate.Load()
+ 			maxDownloadRate := info.MaxDownloadRate.Load()
++			timing.logClose(time.Now(), metadata.UUID, connectionDuration, uploadTotal, downloadTotal)
+ 
+ 			latency := firstReadLatency.Load()
+ 			readErr := firstReadErr.Load()
+diff --git a/adapter/outboundgroup/smart_observability.go b/adapter/outboundgroup/smart_observability.go
+new file mode 100644
+index 00000000..e5d09360
+--- /dev/null
++++ b/adapter/outboundgroup/smart_observability.go
+@@ -0,0 +1,108 @@
++package outboundgroup
++
++import (
++	"fmt"
++	"sync/atomic"
++	"time"
++
++	"github.com/metacubex/mihomo/log"
++)
++
++const smartTimingUnobserved = "unobserved"
++
++var smartTimingSequence atomic.Uint64
++
++type smartTimingEvent struct {
++	phase                    string
++	streamReadyElapsed       time.Duration
++	firstWriteToRead         time.Duration
++	firstWriteToReadObserved bool
++	err                      error
++}
++
++type smartConnectionTiming struct {
++	traceID       string
++	group         string
++	node          string
++	target        string
++	wildcard      string
++	proxyConnect  time.Duration
++	streamReadyAt time.Time
++	firstWriteAt  atomic.Int64
++}
++
++func newSmartConnectionTiming(group, node, target, wildcard string, proxyConnect time.Duration, streamReadyAt time.Time) *smartConnectionTiming {
++	return &smartConnectionTiming{
++		traceID:       fmt.Sprintf("%x-%x", streamReadyAt.UnixNano(), smartTimingSequence.Add(1)),
++		group:         group,
++		node:          node,
++		target:        target,
++		wildcard:      wildcard,
++		proxyConnect:  proxyConnect,
++		streamReadyAt: streamReadyAt,
++	}
++}
++
++func (t *smartConnectionTiming) firstWriteEvent(now time.Time, err error) smartTimingEvent {
++	t.firstWriteAt.CompareAndSwap(0, now.UnixNano())
++	return smartTimingEvent{
++		phase:              "first-write",
++		streamReadyElapsed: now.Sub(t.streamReadyAt),
++		err:                err,
++	}
++}
++
++func (t *smartConnectionTiming) firstReadEvent(now time.Time, err error) smartTimingEvent {
++	event := smartTimingEvent{
++		phase:              "first-read",
++		streamReadyElapsed: now.Sub(t.streamReadyAt),
++		err:                err,
++	}
++	if firstWriteAt := t.firstWriteAt.Load(); firstWriteAt != 0 {
++		event.firstWriteToRead = now.Sub(time.Unix(0, firstWriteAt))
++		event.firstWriteToReadObserved = true
++	}
++	return event
++}
++
++func (t *smartConnectionTiming) logEvent(event smartTimingEvent) {
++	firstWriteToRead := smartTimingUnobserved
++	if event.firstWriteToReadObserved {
++		firstWriteToRead = formatTimeUnit(float64(event.firstWriteToRead.Milliseconds()))
++	}
++	log.Debugln("[SmartTiming] phase=[%s] trace=[%s] group=[%s] node=[%s] target=[%s] wildcard=[%s] proxy-connect=[%s] stream-ready-elapsed=[%s] first-write-to-read=[%s] error=[%s]",
++		event.phase,
++		t.traceID,
++		t.group,
++		t.node,
++		t.target,
++		t.wildcard,
++		formatTimeUnit(float64(t.proxyConnect.Milliseconds())),
++		formatTimeUnit(float64(event.streamReadyElapsed.Milliseconds())),
++		firstWriteToRead,
++		formatSmartTimingError(event.err),
++	)
++}
++
++func (t *smartConnectionTiming) logClose(now time.Time, connectionID string, connectionDuration int64, uploadTotal, downloadTotal int64) {
++	log.Debugln("[SmartTiming] phase=[close] trace=[%s] id=[%s] group=[%s] node=[%s] target=[%s] wildcard=[%s] proxy-connect=[%s] stream-lifetime=[%s] tracker-duration=[%s] up=[%s] down=[%s]",
++		t.traceID,
++		connectionID,
++		t.group,
++		t.node,
++		t.target,
++		t.wildcard,
++		formatTimeUnit(float64(t.proxyConnect.Milliseconds())),
++		formatTimeUnit(float64(now.Sub(t.streamReadyAt).Milliseconds())),
++		formatTimeUnit(float64(connectionDuration)),
++		formatTrafficUnit(float64(uploadTotal), false),
++		formatTrafficUnit(float64(downloadTotal), false),
++	)
++}
++
++func formatSmartTimingError(err error) string {
++	if err == nil {
++		return "none"
++	}
++	return fmt.Sprintf("%v", err)
++}

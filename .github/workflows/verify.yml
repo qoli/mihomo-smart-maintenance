@@ -63,6 +63,7 @@ jobs:
       - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite shared
       - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite race
       - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite shared-gvisor
+      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite consumer
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -71,4 +72,7 @@ jobs:
             .runtime/ci-alpha/report.json
             .runtime/ci-alpha/tests-*/report.json
             .runtime/ci-alpha/tests-*/*.log
+            .runtime/ci-alpha/tests-*/consumer-input.json
+            .runtime/ci-alpha/tests-*/localclash/report.json
+            .runtime/ci-alpha/tests-*/localclash/consumer.log
           if-no-files-found: error

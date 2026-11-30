@@ -37,5 +37,9 @@ results never promote the root pin or establish pending Smart contracts.
   regressions, full suites and router acceptance are distinct evidence.
 - `.runtime/` contains generated snapshots, binaries, indexes, objects and logs.
   Never commit it or subscriptions, credentials, live config or cache.db.
+- Contract overlays contain Go tests and explicitly declared `kind: fixture`
+  assets under `testdata/`. Fixtures may not replace production source. The
+  consumer suite imports an exact localClash commit into a disposable snapshot;
+  `MIHOMO_LOCALCLASH_SOURCE` is an explicit object source, never a failure fallback.
 - Respect the GPL-3.0 license of upstream and copied source/tests. Preserve
   notices and provide corresponding source with future binary distribution.

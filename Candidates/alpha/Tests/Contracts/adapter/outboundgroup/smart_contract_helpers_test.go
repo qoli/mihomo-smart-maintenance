@@ -14,7 +14,7 @@ import (
 func newSmartContract(t *testing.T) *Smart {
 	t.Helper()
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}),
+	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart, EmptyFallback: smartVideoTestProxy{name: "REJECT"}}),
 		store: &smart.Store{}, ctx: context.Background(), lossSampler: tcpstats.NewLossSampler()}
 	s.exitWatch = smart.NewExitWatcher(smart.ExitWatcherOptions{Name: s.Name(), Store: s.store})
 	s.hostFailLimit.Store(2)

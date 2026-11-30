@@ -237,6 +237,49 @@ class MaintenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(m.MaintenanceError, "registry and series disagree"):
             m.inputs(self.root)
 
+    def test_declared_fixture_is_replayed_and_tampering_is_rejected(self):
+        fixture = self.root / "Tests/Contracts/testdata/runner.py"
+        fixture.parent.mkdir()
+        fixture.write_text("print('consumer')\n")
+        overlays = m.read_json(self.root / "Tests/overlays.json")
+        overlays.append({"source": "Tests/Contracts/testdata/runner.py",
+                         "destination": "testdata/runner.py", "kind": "fixture"})
+        self.save("Tests/overlays.json", overlays)
+        progress = {"patches": []}
+        tree = m.apply_once(self.root, self.base, self.root / "fixture-tree",
+                            self.names, overlays, progress)
+        self.lock["reproduction"]["expected_tree"] = tree
+        self.save("Upstream.lock.json", self.lock)
+        self.rehash()
+        result = m.replay(self.root, self.root / "fixture-replay")
+        self.assertEqual(result["tree"], tree)
+        self.assertEqual((self.root / "fixture-replay/run-1/source/testdata/runner.py").read_bytes(), fixture.read_bytes())
+        fixture.write_text("changed consumer\n")
+        with self.assertRaisesRegex(m.MaintenanceError, "manifest mismatch"):
+            m.verify(self.root)
+
+    def test_fixture_cannot_be_used_to_overlay_production_paths(self):
+        fixture = self.root / "Tests/Contracts/testdata/runner.py"
+        fixture.parent.mkdir()
+        fixture.write_text("fixture\n")
+        original = m.read_json(self.root / "Tests/overlays.json")
+        for destination, kind in [("main.go", "fixture"), ("runner.py", "test"),
+                                  ("../testdata/runner.py", "fixture"),
+                                  ("testdata/runner.py", "unknown")]:
+            with self.subTest(destination=destination, kind=kind):
+                self.save("Tests/overlays.json", original + [{
+                    "source": "Tests/Contracts/testdata/runner.py",
+                    "destination": destination, "kind": kind}])
+                with self.assertRaisesRegex(m.MaintenanceError, "unsafe test destination"):
+                    m.inputs(self.root)
+
+    def test_unlisted_fixture_is_rejected(self):
+        fixture = self.root / "Tests/Contracts/testdata/runner.py"
+        fixture.parent.mkdir()
+        fixture.write_text("fixture\n")
+        with self.assertRaisesRegex(m.MaintenanceError, "enumerate every root-owned"):
+            m.inputs(self.root)
+
     def test_escaping_test_overlay_and_symlink_patch_are_rejected(self):
         self.save("Tests/overlays.json", [{"source": "Tests/Contracts/contract_test.go", "destination": "../outside_test.go"}])
         with self.assertRaisesRegex(m.MaintenanceError, "unsafe test destination"):

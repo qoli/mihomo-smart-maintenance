@@ -117,12 +117,18 @@ def inputs(root):
     for item in overlays:
         relative_file(root, item["source"])
         dest = PurePosixPath(item["destination"])
-        if dest.is_absolute() or ".." in dest.parts or not dest.name.endswith("_test.go"):
+        kind = item.get("kind", "test")
+        if dest.is_absolute() or ".." in dest.parts or not dest.parts:
+            raise MaintenanceError(f"unsafe test destination: {dest}")
+        if (kind == "test" and not dest.name.endswith("_test.go")
+                or kind == "fixture" and (dest.parts[0] != "testdata"
+                    or not item["source"].startswith("Tests/Contracts/testdata/"))
+                or kind not in {"test", "fixture"}):
             raise MaintenanceError(f"unsafe test destination: {dest}")
         if str(dest) in destinations:
             raise MaintenanceError(f"duplicate test destination: {dest}")
         destinations.add(str(dest))
-    actual_tests = {str(p.relative_to(root)) for p in (root / "Tests/Contracts").rglob("*_test.go")}
+    actual_tests = {str(p.relative_to(root)) for p in (root / "Tests/Contracts").rglob("*") if p.is_file()}
     if actual_tests != {item["source"] for item in overlays}:
         raise MaintenanceError("test overlays must enumerate every root-owned contract test")
     return lock, series, registry, overlays

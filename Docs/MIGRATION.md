@@ -1,8 +1,8 @@
 # 從歷史 fork 遷移至 Patch 維護
 
-狀態：Partial。第一階段 DT-01／SC-07 已完成；第二階段 SC-01／02／03 的基礎整合
-已納入獨立候選。與影片／UDP 冷卻及完整 timing 的交界、其他 Smart 契約、完整套件問題、
-分發與產品驗收仍待完成。root 整體 pin 尚未提升。
+狀態：Partial。第一至第三階段的來源適配已納入獨立候選，涵蓋 DT-01 與 SC-01 至 SC-07。
+冷卻、timing、同筆 DoH 備援及 localClash 消費介面已有本機契約。
+完整套件問題、分發與產品驗收仍待第四階段；root 整體 pin 尚未提升。
 
 ## 已建立的基線
 
@@ -27,11 +27,11 @@
 |---|---|---|
 | 0 | 保存現版、重現工具、獨立測試與候選失敗證據 | 已建立；精確命令與結果以 run evidence 為準 |
 | 1 | 以最新 vernesong 為乾淨起點，先適配 DT-01、SC-07 | 已完成兩項、共享依賴與 race 回歸；完整套件失敗另列，整體 pin 未提升 |
-| 2 | 重建 SC-01／02／03 的整合點與選舉責任 | 基礎整合已建立；跨階段冷卻與完整 timing 接線仍由階段 3 完成 |
-| 3 | 適配 SC-04／05／06；利用上游等價觀測，刪除重複實作 | UDP 冷卻、影片、DoH 靜默及 localClash 消費介面通過 |
+| 2 | 重建 SC-01／02／03 的整合點與選舉責任 | 已建立；跨階段接線由階段 3 補齊 |
+| 3 | 適配 SC-04／05／06；利用上游等價觀測，刪除重複實作 | 已加入 UDP／影片冷卻、DoH 靜默、timing 及實際 localClash 消費契約；驗證範圍與失敗另列 |
 | 4 | root-owned 分發、完整驗證及候選採用 | 來源可追溯、適用 suite 及產品選測有證據，才更新 pin |
 
-階段 1、2 在獨立候選執行，階段 3、4 仍是後續計畫。不要先將歷史差異機械重放，再用剩下的
+階段 1 至 3 在獨立候選執行，階段 4 仍是後續計畫。不要先將歷史差異機械重放，再用剩下的
 測試修整。以最新直接上游為新乾淨基底，只重建仍必要的契約，每次縮小維護面。
 工具要求所選維護副本的全部 Patch 都成功，才可執行 suite。階段性副本的 pin、series、
 契約處置、included／pending scope 及 manifest 一起保存，不能暫時刪 Patch 冒充完整通過。
@@ -76,7 +76,7 @@
 候選改用成功 leader 發佈、統一的串流保留責任及根路徑 StatusTest。
 回歸包含真正 HTTP CONNECT 的逐塊資料交換，以及高倍率恢復接新請求時原串流持續完整。
 
-SC-02／03 目前標記 `base-adapted-pending-stage-3-integration`。影片／UDP 冷卻資格、
+第二階段當時將 SC-02／03 標記 `base-adapted-pending-stage-3-integration`。影片／UDP 冷卻資格、
 交付前否決／原 context 重選及其專屬錯誤分類，必須在階段 3 與 SC-04 一起接線；
 完整 first-write／first-read／close 關聯由 SC-05 擁有。本階段沒有退役這些契約。
 
@@ -94,6 +94,53 @@ SC-02／03 目前標記 `base-adapted-pending-stage-3-integration`。影片／UD
 `legacy-compatibility/report.json`、`tool-tests.log` 及彙整 `summary.json`。
 所有 suite 報告包含 pin、manifest、tree、scope、toolchain 與原始命令；局部通過不提升 root pin。
 
+## 第三階段結果
+
+新增責任與操作入口見候選 [README](../Candidates/alpha/README.md#第三階段整合)，
+pin／series／契約狀態與來源 tree 由候選 metadata 擁有。本階段未改 root 歷史基準。
+
+SC-04 保留原門檻與 node／wildcard／協定範圍，回接至新版 wrapper、Store 與選舉。
+實際 loopback UDP 測試涵蓋否決後遲來回包、自然下一筆流量換出口、候選耗盡、手動成員、
+TCP winner 保留及交付前否決／原 context 重選。影片 TCP／UDP 用 tracker 差分及推進採樣時鐘
+驗證連續慢速確認、單一 tracker 的原子關閉原因與消費狀態；不是牆鐘長時間實播。
+
+SC-05 沿用新版中途錯誤 observer、first-write CloseOnce 及 TCP loss windows，僅補 timing 關聯。
+已有實際 first-write／first-read／close callback log、同一 trace／tracker ID、未觀測／重複 first-write
+及原生 TCP relay 解包斷言；未宣稱窮盡所有協定快路徑。
+
+SC-06 已將原 50 候選離線情境改為 checked-in loopback 契約，使用實際 Smart／selector、
+HTTP CONNECT 代理及 HTTP/1.1／2 TLS DNS 端點。包含 client 續用、原路較慢仍勝出、
+兩路靜默、固定／中途切換成員、舊並行請求存續、CONNECT 靜默與取消。
+未改 production code 的同 pin 直接上游在冷 TLS 與重用 DoH 靜默情境皆耗盡查詢期限。
+
+首次移植雖可拿到備援答案，原 TLS socket 仍超過查詢預算；保留該失敗後補上握手生命週期，
+只在 GotConn 前由查詢擁有，取消時釋放且不寫入節點失敗／假成功。正式首輪 race 又抓到
+逾時還原 DNS ID 與背景 Pack 的競爭；主／備援改為啟動前各自複製訊息。
+這兩項是移植適配缺陷，不能寫成已證明的直接上游缺陷。
+
+consumer suite 以真實 Smart JSON 驅動固定 localClash commit 的消費函式，核對有效冷卻、
+上一輪後的影片證據與 UDP 專屬否決分離。Go 測試與明確 `kind: fixture` 的 runner 都納入
+manifest／重播 tree；非 Go fixture 限制在 testdata，不能覆蓋 production source。
+套件起初的 Go-only overlay 拒絕已保留，工具增補 fixture 宣告與 3 項回歸後才重新驗證。
+
+- 嚴格雙重播得到同一 tree；focused、shared、race、`with_gvisor` shared 及 producer →
+  實際 localClash consumer 全部通過。維護工具 25 項測試通過，root 歷史基準仍重現原 tree。
+- 移除 UDP monitor hook 及移除 DoH 握手清理 hook 的獨立快照，分別以缺少否決、原 TLS
+  socket 超過查詢預算失敗；未改 production code 的直接上游在相同冷 TLS／重用 DoH 案例
+  以 query deadline 失敗。這些控制失敗與正式成功分開記錄，沒有覆寫初次 race 報告。
+- 一般完整套件仍未通過，只有 `listener/inbound` 套件失敗，共 14 個頂層項目，包含
+  connection reset、context deadline exceeded。原版整包對照先前也有重疊項目與相同類型，
+  但失敗集合並不相同，其餘差異未逐項歸因。未設定 inbound concurrent／interop 的跳過旗標；
+  第一個完整命令失敗，因此完整 `with_gvisor` 未執行。
+- Router、真實出口／播放、巢狀 Docker 協定互通、hosted CI、正式打包／UPX／rolling
+  都未由本輪局部結果補齊。第三階段結果是來源與本機契約適配，第四階段仍需驗收及採用決定。
+
+原始證據位於 root `.runtime/stage-3/`：`candidate-002/report.json` 及 `tests-*/report.json`／log、
+`candidate-002/tests-consumer/localclash/report.json`／`consumer.log`、`controls.json` 及各控制 log、
+`candidate-001/tests-race/1.log`、`tool-fixture-rejection.txt`、`tool-tests.log`、
+`legacy-compatibility/report.json` 與彙整 `summary.json`。
+完整 SHA、manifest、tree、runner、toolchain、消費端來源及命令以這些報告與 metadata 為準。
+
 ## 已知需要決策或適配的地方
 
 - 上游 `adoptUnwrapWinner()` 及 `recordSiteKey()` 的連線關閉已由候選處理；
@@ -102,11 +149,12 @@ SC-02／03 目前標記 `base-adapted-pending-stage-3-integration`。影片／UD
   縮到成功勝者發佈、候選資格、錯誤分類、觀測／關閉責任的位置。
 - 候選保留一般 winner 的原 TCP／UDP 共用範圍與 ASN 別名，等待鍵另外隔離協定／地址類型。
   上游新 SmartTarget 重映射與自動地區封鎖未採用；未來要改策略須提出行為差異及證據。
-- 中途讀寫 error callback 與丟包增量視窗值得借用；保留取消／期限分類及 relay 快路徑。
-- 最新直接上游已有 DoH 撥號 timeout 修正；本 fork 的 `dialHTTPS`／備援 client 會覆寫
-  transport hook，需證明主／備援的 deadline 與取消仍一致。先補 SC-06 可重跑的契約測試。
-- `videoDegradations` 已由 localClash 消費，`udpNoResponses` 是另一類證據，不得混成
-  一般節點禁用池。測試應包含讀取狀態與自然下一筆流量的行為。
+- 中途讀寫 error callback、first-write CloseOnce 與丟包增量視窗已沿用上游，相關部分沒有另存重複 Patch。
+  後續仍需核對取消／期限分類及實際協定的 relay 快路徑。
+- DoH hook 已保留上游 dial／TLS timeout，並將主／備援綁至原查詢期限；查詢取消的未採用握手
+  由專屬旗標排除節點品質統計。正式出口及 HTTP/3 wire 仍待產品選測。
+- `videoDegradations`／`udpNoResponses` 分離已經過實際 producer → localClash consumer 契約；
+  影片實播與正式池重建仍不是本機 JSON／封包測試的覆蓋範圍。
 - 舊分發政策含獨立 rolling、checksums、完整 build gate、限定平台的 UPX。root build
   現在只有 host binary 與來源版本；不能稱為原 90 組分發已遷移。
 
