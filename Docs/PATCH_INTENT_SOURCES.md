@@ -1,0 +1,358 @@
+# Patch 原始任務與來源登記
+
+狀態：Active（來源登記；證據限制逐項保留）。Owner：Smart 來源維護。
+取證日期：2026-12-01；下列時間全部為 Asia/Shanghai（UTC+08:00）。
+
+Patch 對應採維護 repo `6fa1850992c65fe360204b7a2e29b8eeef36a4fd` 的 14＋8 取證基準；
+原對話後續 A07 拆分的工作目錄變更不列為本次已完成的追溯範圍。
+
+目的與可觀察行為的維護入口是 [PATCH_INTENTS](PATCH_INTENTS.md)。本文件只保存必要摘要、
+精確來源及證據層次；完整對話與工具輸出留在本機 Codex 資料目錄。它不是發布紀錄，
+也不以歷史測試聲稱目前的候選、正式 router 或真實服務已驗收。
+
+## 引用方法與本機證據
+
+`Rnn:行` 是下表原始 rollout 的 source_ref。壓縮檔的行號指逐行解壓後 JSONL 的原始行號；
+每個行號連結開啟逐行相同的可讀 shadow（未壓縮原檔則直接開原檔）。分段檔名尾端的第二個
+UUID 是分段身分，thread 以 `session_meta.id` 為準。來源標題以 Codex App metadata 核對，
+標題只用來定位，不是需求或完成證據。平台注入的 workspace 規則、heartbeat、delegation
+input 與實際使用者訊息分開標示。
+
+| 來源 | 原始 rollout 絕對路徑 | 可讀入口 |
+|---|---|---|
+| R01 | `/Users/ronnie/.codex/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1) |
+| R02 | `/Users/ronnie/.codex/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:1) |
+| R03 | `/Users/ronnie/.codex/sessions/2026/09/03/rollout-2026-09-03T00-33-09-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a062f7-9ae4-74d2-b485-d60dd7cdb899.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/03/rollout-2026-09-03T00-33-09-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a062f7-9ae4-74d2-b485-d60dd7cdb899.jsonl:1) |
+| R04 | `/Users/ronnie/.codex/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:1) |
+| R05 | `/Users/ronnie/.codex/sessions/2026/11/11/rollout-2026-11-11T09-49-21-01a1c84b-9ec2-7473-85d4-328aca0b2557.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T09-49-21-01a1c84b-9ec2-7473-85d4-328aca0b2557.jsonl:1) |
+| R06 | `/Users/ronnie/.codex/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:1) |
+| R07 | `/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl` | [原文](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:1) |
+| R08 | `/Users/ronnie/.codex/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:1) |
+| R09 | `/Users/ronnie/.codex/sessions/2026/11/14/rollout-2026-11-14T21-14-21-01a1da31-d736-71e3-aade-ded61a851c43.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T21-14-21-01a1da31-d736-71e3-aade-ded61a851c43.jsonl:1) |
+| R10 | `/Users/ronnie/.codex/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:1) |
+| R11 | `/Users/ronnie/.codex/sessions/2026/11/16/rollout-2026-11-16T18-49-22-01a1e3f9-d03e-7cd1-bc63-a5e28f29d27a.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/16/rollout-2026-11-16T18-49-22-01a1e3f9-d03e-7cd1-bc63-a5e28f29d27a.jsonl:1) |
+| R12 | `/Users/ronnie/.codex/sessions/2026/11/17/rollout-2026-11-17T04-17-06-01a1e601-98f1-7c61-8865-ff19678b9cd6.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/17/rollout-2026-11-17T04-17-06-01a1e601-98f1-7c61-8865-ff19678b9cd6.jsonl:1) |
+| R13 | `/Users/ronnie/.codex/sessions/2026/11/18/rollout-2026-11-18T16-07-43-01a1edb2-8c48-7b62-a691-dfde46f3b7f0.jsonl.zst` | [原文](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/18/rollout-2026-11-18T16-07-43-01a1edb2-8c48-7b62-a691-dfde46f3b7f0.jsonl:1) |
+| R14 | `/Users/ronnie/.codex/sessions/2026/11/25/rollout-2026-11-25T01-38-57-01a20ea3-adb8-7f41-8e29-828c54fc83eb.jsonl` | [原文](/Users/ronnie/.codex/sessions/2026/11/25/rollout-2026-11-25T01-38-57-01a20ea3-adb8-7f41-8e29-828c54fc83eb.jsonl:1) |
+| R15 | `/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl` | [原文](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:1) |
+| R16 | `/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl` | [原文](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:1) |
+| R17 | `/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl` | [原文](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:1) |
+
+
+## 原始任務
+
+<a id="t01"></a>
+### T01：Pinterest 不穩、並發選舉與持續品質觀測
+
+Thread：`01a05ba9-40ee-7ce3-9633-e7ed9a186428`，標題「調查 Pinterest QUIC 命中問題」。
+Cwd：`/Volumes/Data/Github/localClash`；實作：`/Volumes/Data/Github/mihomo-Alpha`。
+相關時間：2026-09-01 14:31 至 2026-09-03；來源 R01／R02／R03。對應 H01／H02／H03，
+候選 A07／A08／A09／A10／A11。
+
+- **明示問題與第一個修正：** 9/1 14:31 使用者描述 Pinterest 大量 QUIC 與不穩（[R01:9](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:9)），
+  15:15 指定本地 fork 修改後放入 iStore 重測（[R01:660](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:660)）；15:49 更正嚴重性為破壞 Smart
+  特性、快速輪換（[R01:1149](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1149)）。移除成功撥號關閉舊線的具體呼叫是 Codex 修法，
+  `efe02b91` 的 amend 提交輸出見 [R01:1177](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1177)，不是以最後答覆代替提交證明。
+- **接受並發協調：** 使用者 16:17 指出第一個修正仍非全部問題，並補充是混合問題
+  （[R01:1479](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1479)、[R01:1481](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1481)）。Codex 在 16:26 提議單一 leader、刷新沿用舊 winner、
+  成功再發布（[R01:1599](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1599)），使用者 16:28 授權修改及交互驗收（[R01:1605](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1605)）。
+  完整實作說明包括 cache 身分、取消分類與 403／405（[R01:2953](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:2953)），隨後使用者要求
+  commit（[R01:2959](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:2959)），工具輸出 `5f29934a`（[R01:2994](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:2994)）。分類細節屬接受的實作，
+  不是使用者起初逐項開出的規格。
+- **後續診斷與持續監測：** 18:58 使用者要求拆開 DNS／握手成本，並更正日常使用 Safari
+  （[R02:5](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:5)）。19:43 Codex 提議按持續低吞吐證據、單一 tracker 與冷卻處置，避免整組
+  輪換（[R02:805](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:805)）；19:44 使用者明確同意修改及驗收（[R02:811](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:811)）。最終說明把
+  no-response 留為觀測、兩條獨立慢連線確認才處置（[R02:1856](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:1856)），使用者 20:45 要求
+  commit（[R02:1862](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:1862)），工具記錄 `48e6b0c3`（[R02:1895](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:1895)）。H03 的初期品質處置
+  後來由 T06 收斂為一般互動串流保留，不能只引用早期提案。
+- **診斷邊界與 owner：** 同一 trace 的階段與加密代理邊界說明見 [R02:211](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:211)；核心 first-read
+  不能直接當作 HTTP 首包。使用者要求部署時串行、避免單獨 STOP 切斷家網
+  （[R02:1495](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:1495)）是 runtime 操作要求，不把它下沉成 Smart 選舉責任。
+- **沿用與未證部分：** ASN 別名／一般 TCP、UDP 共用 winner 由舊上游繼承，見下方 Git
+  歸因；9/1 沒有使用者新創這兩項策略的原文。9/1 晚間的 1.25…1.0 倍率授權是產品配置
+  調整（[R02:1915](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:1915)、[R02:2006](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:2006)、[R02:2017](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:2017)），不是 T06 算法的直接提交。9/3
+  後續要求比較已部署 Alpha 與 Meta（[R03:48](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/03/rollout-2026-09-03T00-33-09-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a062f7-9ae4-74d2-b485-d60dd7cdb899.jsonl:48)），未在已讀三段撤回串流／選舉目的。
+  當年的局部網路結果不能證明所有 QUIC、慢頁面或節點品質都由同一缺陷造成。
+
+<a id="t02"></a>
+### T02：ViuTV CDN 403 與 DNS 映射目的 IP
+
+Thread：`01a1726e-d65b-7820-b6b1-1c0bf5d67b8a`，來源標題「央视频全频道直播 v9.5」。
+Cwd：`/Volumes/Data/Github/macOSAgentBot`；跨 repo 修法在 `mihomo-Alpha`，不是以標題推定的
+另一個 Smart 任務。相關時間：2026-10-25 20:12 修復要求、21:20 提交；來源 R04。
+對應 H04／A04。
+
+**使用者明示：** 繼續排查 CDN 403，先看 headers／body，確認出口 IP 或播放 URL 簽名，
+修好後用 Safari 實測（[R04:2638](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:2638)）。這是具體播放故障的廣義修復授權，並未逐項要求
+`metadata.Pure()`、DNSHosts 或 SOCKS 測試形狀。Codex 的定位與修法把規則 metadata 和
+TCP 撥號 metadata 分開，保留已知真實目的 IP；實際 `ab654584` 提交見 [R04:3893](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:3893)。
+當年 Codex 的定位／對照見 [R04:3092](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:3092)、[R04:3324](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:3324)、[R04:3469](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:3469)：TCP 重新交由出口
+解析域名，API 簽入的 IP 與 CDN 所見出口不一致。[R04:3889](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:3889) 記錄同設定對照由 403 變
+清單／variant 200；本次沒有重驗此現場敘述，也不以 HTTP 200 代替 DRM／實播驗收。
+使用者後續仍問 403 原因（[R04:5452](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:5452)），不應將當年的根因說明／驗收自述擴大成一律能
+修所有 CDN 403。具體 Pure 呼叫、格式變化與新測試屬實作；來源未見使用者逐項確認這些
+內部選擇。ViuTV 路由、香港池及 Safari／DRM 整合由其他 owner 負責，不屬此 Core Patch。
+
+<a id="t03"></a>
+### T03：DNS 靜默恢復要算進同一筆查詢
+
+Thread：`01a1c84b-9ec2-7473-85d4-328aca0b2557`，標題「DNS 性能改善」。
+Cwd：`/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。2026-11-11；R05／R06。
+對應 H05／A12。
+
+**明示問題與修正：** 使用者先指出更新前後訂閱從兩條變三條，已恢復相似狀態要求重測
+（[R05:7](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T09-49-21-01a1c84b-9ec2-7473-85d4-328aca0b2557.jsonl:7)）；後續指出測量應包含自動選擇失敗到找到有效節點的時間（[R06:10](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:10)），
+11:27 指定五十線路池、分記失敗判定／重選／撥號／DoH 回覆，並說不用 A/B
+（[R06:286](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:286)）。同 thread 的線路池開關修正（[R06:709](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:709)）屬 localClash，不能併入本 Patch。
+15:32 使用者將優化責任移至 Mihomo，先建 macOS 核心與離線基線（[R06:1707](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:1707)）；
+16:03 明確要求 CONNECT 成功後 TLS／DoH 靜默時，同一筆 DNS 在逾時前切可用備援、
+用相同 macOS 五十線路基線重測並分記階段時間（[R06:2030](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:2030)）。16:26 要求 commit
+（[R06:2355](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:2355)），`fd988888` 直接輸出 [R06:2372](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:2372)。
+
+同筆原期限與階段時間是使用者明示；備援競速、client 置換條件、舊 HTTP/2 請求存續與各層
+hook 是 Codex 具體實作與後續契約邊界（[R06:2046](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:2046)、[R06:2317](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:2317)、[R06:2348](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:2348)），
+不把每項內部做法冒稱原始逐項需求。五十線路是
+當次驗證基線，沒有證明產品只能處理五十候選。當年的離線結果、池能力與正式 router DNS
+感受分開；M01 的握手歸屬／DNS request 複製修正另屬移植缺陷。
+
+<a id="t04"></a>
+### T04：啟動模型更新失敗後保留舊模型與下個週期
+
+Thread：`01a1ceff-f0cf-7932-85d1-ac87f5d0514a`，標題「檢查 localClash 運行報告」。
+Cwd：`/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。2026-11-13 09:24–09:38；R07。
+對應 H06／A06。
+
+使用者明確要求「啟動時下載失敗就繼續用舊模型，下一個週期再重試」，並跑相關測試
+（[R07:786](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:786)）；09:37 要求 commit／push、看 CI（[R07:1048](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:1048)），工具輸出
+`70b29c87` 與完整 SHA（[R07:1080](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:1080)）。這支持排程存續與舊模型服務；改 `return`、
+抽函式、HTTP 測試服務與 tick 注入是實作選擇。沒有授權忽略模型格式、新增鏡像、提高重試
+頻率，也未藉此證明 feature order 或模型品質。該長期 thread 其他監測／UDP 任務另列。
+
+<a id="t05"></a>
+### T05：YouTube 播放仍差，低吞吐被黏住且未被池識別
+
+Thread：`01a1da09-0da6-7422-b7c8-272d66b66c7e`，標題「檢查路由器日誌評估網路質量」。
+Cwd：`/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。2026-11-14 20:47–21:42；R08。
+對應 H07／A10；一般串流的後續修正另見 T06。
+
+使用者先問增強篩選後網路質量（[R08:13](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:13)），再指出 YouTube 仍不流暢（[R08:172](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:172)），
+20:51 明說低吞吐在 Smart「膠水一樣黏著」、也未被增強篩選識別（[R08:258](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:258)）。
+Codex 實作影片 TCP／UDP 的持續低吞吐監測、受影響 tracker 與協定冷卻、controller 證據。
+使用者在結果後要求 commit（[R08:1130](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:1130)），工具記錄 `f2eb0e6d`（[R08:1156](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:1156)）。
+這是接受具體實作的紀錄；使用者沒有逐項指定 CDN pattern、採樣常數或 controller JSON
+欄位。閉環是否改善真實播放、慢速閾值的誤判成本仍要外部證據；不能用當年的 helper
+測試宣稱收益。最終說明含暫停時重置採樣、localClash 下輪仍能看到上一輪後的新確認證據，
+並承認現場 9.2→2.9 Mbps 波動高於處置門檻、播放體感仍待實播（[R08:1123](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:1123)）。
+T06 後續對一般低吞吐串流的保留優先，影片例外不可外推全部 TLS。
+
+<a id="t06"></a>
+### T06：ChatGPT 高倍率節點過早失去機會、低倍率 winner 長期黏著
+
+Thread：`01a1da31-d736-71e3-aade-ded61a851c43`，標題「調查 Smart 鏈式節點判斷」。
+Cwd：`/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。2026-11-14–15；R09／R10。
+對應 H08；候選 A07／A08／A10。
+
+11/14 使用者要求以 Statsig 實測的 ChatGPT 落地國家加權、鏈式節點以真正落地為準
+（[R09:350](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T21-14-21-01a1da31-d736-71e3-aade-ded61a851c43.jsonl:350)），這是 localClash 池／配置背景。11/15 11:35 問為何一直 NL，要求驗收
+Smart 是否過早放棄高權重可用節點（[R09:3080](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T21-14-21-01a1da31-d736-71e3-aade-ded61a851c43.jsonl:3080)、[R09:3117](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T21-14-21-01a1da31-d736-71e3-aade-ded61a851c43.jsonl:3117)、[R09:3160](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T21-14-21-01a1da31-d736-71e3-aade-ded61a851c43.jsonl:3160)）。
+11:45 又更正剛才整批換節點可能是 localClash 更新，而非低吞吐斷開（[R09:3305](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T21-14-21-01a1da31-d736-71e3-aade-ded61a851c43.jsonl:3305)）。
+11:55 使用者把扣分／fallback 黏著明稱為推論，要求五輪觀察及設計（[R10:15](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:15)）；
+12:47 縮為三輪（[R10:385](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:385)）。
+
+12:53 Codex 提議保留互動串流、歷史握手只決定備選啟動時機而不過早取消可用慢握手、
+低倍率 winner 一般命中只續閒置期限、較高倍率健康恢復／到重選時間時給有界先發
+（[R10:460](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:460)）；12:58 使用者明確「按你的建議重構」（[R10:467](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:467)）。13:33 授權提交
+（[R10:1156](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:1156)），工具直接輸出 `003382c9` 及完整 SHA（[R10:1202](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:1202)）。
+
+因此這組目的屬使用者接受的提案，不是原先逐行給定算法。先發窗口、cache 時戳與常數
+是實作；扣分尚非已證根因。後續觀測最後仍承認時段與線路池不同，無法單獨量化重構貢獻，
+欠逐次首字節／失敗率資料（[R10:2303](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:2303)）。已讀兩段未見撤回該方案，不概括全歷史。
+
+<a id="t07"></a>
+### T07：UDP 備選不能選不支援 UDP 的節點
+
+父 thread 為 T04 的 `01a1ceff-f0cf-7932-85d1-ac87f5d0514a`；修復 thread
+`01a1e3f9-d03e-7cd1-bc63-a5e28f29d27a`，標題「修復 Mihomo Alpha 的 Smart UDP 選路」。
+兩者 cwd 均為 `/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。
+2026-11-16 18:46 授權、19:27 提交；R07／R11。對應 H09／A07。
+
+使用者直接要求依建議修正兩段備選，讓所有 UDP 流量排除不支援 UDP 節點，從原裝置重測
+兩網域，另開新對話（[R07:4428](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:4428)）。新 thread 的 351 筆 no-support／網域細節在代理派送
+input（[R11:13](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/16/rollout-2026-11-16T18-49-22-01a1e3f9-d03e-7cd1-bc63-a5e28f29d27a.jsonl:13)），不能當成另一段使用者逐項要求。`70dcb22d` 直接提交 [R11:1012](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/16/rollout-2026-11-16T18-49-22-01a1e3f9-d03e-7cd1-bc63-a5e28f29d27a.jsonl:1012)。
+目的為所有自動 UDP 分支的能力一致，具體 filter 寫法可換；不藉此重定義一般 cache。
+
+<a id="t08"></a>
+### T08：跨協定的進行中選路等待污染
+
+父 thread 同 T04；修復 thread `01a1e601-98f1-7c61-8865-ff19678b9cd6`，
+標題「修復 Smart 的 TCP 與 UDP 共用選路」。Cwd 均 `/Volumes/Data/Github/localClash`；
+實作 `mihomo-Alpha`。2026-11-17 04:15 授權、11:51 提交；R07／R12。對應 H10／A07。
+
+使用者選取 37 筆 UDP 得到不支援 UDP winner 的說明，接受分 TCP／UDP 等待鍵的建議，
+要求新對話修復（[R07:5003](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:5003)）。R12 的 input（[R12:13](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/17/rollout-2026-11-17T04-17-06-01a1e601-98f1-7c61-8865-ff19678b9cd6.jsonl:13)）為代理任務化內容；
+`2aa4c057` 工具提交 [R12:545](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/17/rollout-2026-11-17T04-17-06-01a1e601-98f1-7c61-8865-ff19678b9cd6.jsonl:545)。進行中 flight 分協定、同協定去重是接受設計；
+不能推成使用者要求所有 winner cache 也拆協定，或已決定一般 winner 必須永遠共用。
+
+<a id="t09"></a>
+### T09：UDP 首候選耗盡原請求預算
+
+接續源為 T04 長期 thread；修復 thread `01a1edb2-8c48-7b62-a691-dfde46f3b7f0`，
+標題「修復 Smart UDP 選路失敗」。Cwd 均 `/Volumes/Data/Github/localClash`；實作
+`mihomo-Alpha`。2026-11-18 16:07 新任務、16:41 接受提交、16:54 提交；R07／R13。
+對應 H11／A07。
+
+**起始授權缺口：** 父 thread 的 [R07:5566](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:5566) 是採集／建議範圍的 automation heartbeat，
+[R07:5571](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:5571) 由 assistant 自行說要開修復對話，[R07:5604](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:5604)／[R07:5606](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:5606) 為實際派送。
+未找到當時使用者直接要求派送這次修復的訊息。[R13:13](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/18/rollout-2026-11-18T16-07-43-01a1edb2-8c48-7b62-a691-dfde46f3b7f0.jsonl:13) 是代理建立的任務 input，
+其中 1,278 筆 Reddit 錯誤及逐項追查要求不能冒稱使用者原始規格。
+
+**後續接受有證據：** 16:40 Codex 說明首候選耗盡整筆時間、按剩餘候選分配原預算、
+後續候選及等待者取得 winner（[R13:376](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/18/rollout-2026-11-18T16-07-43-01a1edb2-8c48-7b62-a691-dfde46f3b7f0.jsonl:376)）；16:41 使用者要求「git commit 和 push 後，
+監視 CI 的完整進度」（[R13:385](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/18/rollout-2026-11-18T16-07-43-01a1edb2-8c48-7b62-a691-dfde46f3b7f0.jsonl:385)）；直接提交 `a1c312ed` 見 [R13:417](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/18/rollout-2026-11-18T16-07-43-01a1edb2-8c48-7b62-a691-dfde46f3b7f0.jsonl:417)。
+可記為使用者在具體結果後接受提交；不可倒寫為其最初逐項提出時間公式。這個修法不證明
+所有 TCP timeout／UDP 無回包都由同一原因造成，亦不授權延長原請求期限。
+
+<a id="t10"></a>
+### T10：IPv6 選舉錯誤不應連帶令 IPv4 提前失敗
+
+父 thread 同 T04；修復 thread `01a20ea3-adb8-7f41-8e29-828c54fc83eb`，
+標題「修復 Mihomo Alpha Smart 跨 IPv4／IPv6 共用選路」。Cwd 均
+`/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。2026-11-25 01:36 授權、01:57 提交；
+R07／R14。對應 H12／A07。
+
+使用者選取 Telegram 的 IPv6 錯誤被共用、五筆 IPv4 因而提前失敗的說明，要求另開新對話
+修復（[R07:10968](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:10968)）。[R14:13](/Users/ronnie/.codex/sessions/2026/11/25/rollout-2026-11-25T01-38-57-01a20ea3-adb8-7f41-8e29-828c54fc83eb.jsonl:13) 是代理 input，補充按目的家族拆 flight、同類仍去重；
+這是把問題任務化的邊界。後續使用者提交要求 [R14:233](/Users/ronnie/.codex/sessions/2026/11/25/rollout-2026-11-25T01-38-57-01a20ea3-adb8-7f41-8e29-828c54fc83eb.jsonl:233)，工具輸出 `739ecb57`
+（[R14:278](/Users/ronnie/.codex/sessions/2026/11/25/rollout-2026-11-25T01-38-57-01a20ea3-adb8-7f41-8e29-828c54fc83eb.jsonl:278)）。目的限於進行中等待隔離；沒有從這次要求推導出永久拆分所有 winner
+cache、另改 DNS 或承諾所有 IPv6 出口可達的授權。
+
+<a id="t11"></a>
+### T11：改用 UDP 否決，撤回首回包才確認 winner 的方向
+
+Thread：`01a21397-2a2e-7f33-aa61-82d6d57b9a91`，標題「確認路由器 YT 優選現狀」。
+Cwd：`/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。2026-11-26 00:43–01:45；R15。
+對應 H13／A10。
+
+使用者先指出 YT 大流量池效果差、零下載仍保留選擇（[R15:12](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:12)、[R15:184](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:184)），
+01:16 曾要求「需要回報才判斷 winner」（[R15:247](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:247)）；01:21 隨即更正，認為改生命週期
+是大問題、先確認 winner 否決（[R15:328](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:328)）。Codex 說明只刪 cache 仍會再選同節點，
+一般 TCP／UDP 的共用狀態又可能擴大影響（[R15:381](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:381)）。01:28 使用者接受新方向：
+把無 UDP 回包視為更差證據，更快否決該 UDP 出口，避免打斷後又連回舊 UDP
+（[R15:388](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:388)）。01:44 要求 commit／push（[R15:623](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:623)），`3efcc30c` 提交 [R15:662](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:662)。
+
+最終目的為後續自動 UDP 候選的專屬否決與保留已交付 association，不能只引用 :247。
+128 bytes／5 秒／五分鐘與具體狀態欄位是實作／沿用門檻，未找到使用者逐項指定數值。
+無回包為負面證據，不是證明該節點所有 UDP 協定永久不可用。九月撤銷的首回包選舉實驗
+可由 Git `dc902107` 核對；本次沒有以新否決要求恢復那個生命週期。
+
+<a id="t12"></a>
+### T12：交付前冷卻失效，在原時限內重選
+
+Thread：`01a2214f-5419-7603-b634-0b1cf901ab68`，標題「分析 Mihomo Smart 的 UDP 冷卻問題」。
+Cwd：`/Volumes/Data/Github/localClash`；實作 `mihomo-Alpha`。分析源自 2026-11-28 的 Grok
+冷卻錯誤，11/29 03:40 授權修補；Git 提交是 11/30 23:49。R16。對應 H14／A10（與 A07 整合）。
+
+父 thread T04 的使用者先要求另開對話詳細分析冷卻（[R07:13795](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:13795)），[R16:13](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:13) 是代理
+形成的分析 prompt；其中逐項走讀清單不能冒稱全部由使用者本人原創。初期分析說明
+0.961 秒只是 warning 間隔，不能當撥號耗時；warning 不能獨立證明外層請求最終失敗，
+現場沒有 debug 也無法辨認 cache／follower／leader 來源（[R16:195](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:195)）。
+
+使用者 11/29 01:20 重申曾採無回應冷卻以避免複雜生命週期（[R16:204](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:204)），03:36 問在現有
+生命週期下如何補救（[R16:230](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:230)）。03:38 Codex 提議撥號前／後資格檢查、只辨識冷卻錯誤、
+先完成原 flight 再在原 context 重選（[R16:259](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:259)）；03:40 使用者明確要求只修新 association
+交付前、原時限重選、保留既有生命週期，補回歸與驗證（[R16:266](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:266)）。
+
+**提交來源缺口：** 03:50 最後答覆仍明說「修改尚未 commit」（[R16:459](/Users/ronnie/.codex/sessions/2026/11/28/rollout-2026-11-28T16-39-36-01a2214f-5419-7603-b634-0b1cf901ab68.jsonl:459)）；該答覆不證明
+已提交。Git 物件 `f8ce6e99` 及其 production diff 與 H14 一致，可證明後來的提交關聯；
+目前已查來源未定位到 11/30 最後 commit 的實際工具輸出或接手 thread。故保存原始設計授權
+及 Git 直接物件證據，不虛構中間交接。未將此限制概括為全歷史不存在。
+
+<a id="m01"></a>
+### M01：獨立維護目錄及候選適配，與原始需求分開
+
+Thread：`01a22db3-0e2b-74a1-9259-ddaeba28fefd`，標題「比較 Meta 與 Smart 上游差異」。
+Cwd：`/Volumes/Data/Github/localClash`；實際維護目錄 `mihomo-smart-maintenance`。
+2026-12-01 02:38–05:01 的遷移；R17。這是候選 A04／A06／A07／A08／A09／A10／A11／A12
+的適配來源，不能取代 T01 至 T12 的使用者原始目的。
+
+使用者要求參考 SyncnextHybrid 的 Patch／Aether 辦法，建立可同步直接上游的獨立目錄
+（[R17:219](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:219)），選定位置（[R17:260](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:260)），依遷移計畫開始第一階段（[R17:677](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:677)）、
+先提交再做第二階段（[R17:1106](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:1106)）、先提交再做第三階段（[R17:1652](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:1652)）。
+具體候選拆法與整合 hook 為 Codex 遷移方案。使用者 04:58 要求提交及 Patch 價值審查
+（[R17:2383](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:2383)）；後來另要求本次每份 Patch 回查原始意圖（[R17:2919](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:2919)）。
+
+| 候選關聯 | 維護 repo 完整提交 | 直接提交輸出 |
+|---|---|---|
+| A04、A06 | `08cafcd9ffee39197a250b437064dc9b89033b95` | [R17:1164](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:1164)，03:41 |
+| A07、A08、A09 | `0064fb2d650ba5b1e25b12f5c2237f8b51706e1f` | [R17:1684](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:1684)，04:06 |
+| A10、A11、A12 | `6fa1850992c65fe360204b7a2e29b8eeef36a4fd` | [R17:2438](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:2438)，05:01 |
+
+M01 接受的是依計畫維護既有行為；未找到使用者逐項新指定 ASN 別名、一般跨協定 cache、
+robots.txt 禁用或某個測試 helper。A09 根路徑相容與 A12 GotConn／複製 request 等適配決策
+需保留歸因，不能改寫為十一月最初的使用者要求。
+
+## 14 個原始提交的直接證據
+
+本機 Git 來源為 `/Volumes/Data/Github/mihomo-Alpha`。逐份核對完整 origin 物件及 production
+Go diff；移除 Patch 的來源標頭後，14 份均與 `git diff --full-index <SHA>^ <SHA>` 的 production
+Go 部分相同（排除 tests／docs）。這證明來源實作關聯，不證明使用者原先逐項要求其全部內容。
+表內時間為 Git CommitDate；efe02b91 的 AuthorDate 另為 15:29:21，工具 :1177 為 amend 後結果。
+
+| 歷史 Patch | 完整 origin commit | CommitDate（2026 年） | 原始提交工具證據 |
+|---|---|---|---|
+| H01 | `efe02b912675b426d31e80967f8d03be09acc03c` | 09-01 15:51:30 | [R01:1177](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:1177) |
+| H02 | `5f29934a07ff4589fc9d821dd6699d137e30bd6e` | 09-01 18:09:03 | [R01:2994](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T14-30-14-01a05ba9-40ee-7ce3-9633-e7ed9a186428.jsonl:2994) |
+| H03 | `48e6b0c316f4ca32f94cd68fdc2235fd0238db12` | 09-01 20:49:38 | [R02:1895](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/09/01/rollout-2026-09-01T18-57-48-01a05ba9-40ee-7ce3-9633-e7ed9a186428_01a05c9e-3b12-7152-81e6-7a7b782309c6.jsonl:1895) |
+| H04 | `ab65458476de55da11da87e86586de9fee579cc8` | 10-25 21:20:51 | [R04:3893](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/10/25/rollout-2026-10-25T17-40-28-01a1726e-d65b-7820-b6b1-1c0bf5d67b8a.jsonl:3893) |
+| H05 | `fd98888897dea82a8aa97436cb0de170e4f8c71e` | 11-11 16:27:10 | [R06:2372](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/11/rollout-2026-11-11T10-57-31-01a1c84b-9ec2-7473-85d4-328aca0b2557_01a1c88a-06d4-79b0-ab09-6e3a63450e1b.jsonl:2372) |
+| H06 | `70b29c87fa7a4ef18378039b5c6568917ebe60a0` | 11-13 09:38:49 | [R07:1080](/Users/ronnie/.codex/sessions/2026/11/12/rollout-2026-11-12T17-04-02-01a1ceff-f0cf-7932-85d1-ac87f5d0514a.jsonl:1080) |
+| H07 | `f2eb0e6d9c8c4b4406a6b4b106f1295d144c2ef7` | 11-14 21:41:58 | [R08:1156](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201/shadow/sessions/2026/11/14/rollout-2026-11-14T20-29-52-01a1da09-0da6-7422-b7c8-272d66b66c7e.jsonl:1156) |
+| H08 | `003382c9882a5babd176bb6b36981f7c13a931ce` | 11-15 13:35:05 | [R10:1202](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/15/rollout-2026-11-15T11-55-03-01a1da31-d736-71e3-aade-ded61a851c43_01a1dd58-255f-7da3-aab7-eb780ae8b842.jsonl:1202) |
+| H09 | `70dcb22d14d614442d20815515c5b47f6eff3593` | 11-16 19:27:29 | [R11:1012](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/16/rollout-2026-11-16T18-49-22-01a1e3f9-d03e-7cd1-bc63-a5e28f29d27a.jsonl:1012) |
+| H10 | `2aa4c057fe8527e2d3554ae1abf40ff5b112e76c` | 11-17 11:51:59 | [R12:545](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/17/rollout-2026-11-17T04-17-06-01a1e601-98f1-7c61-8865-ff19678b9cd6.jsonl:545) |
+| H11 | `a1c312edc5896b944a85bb30ccf684177bb1ba70` | 11-18 16:54:54 | [R13:417](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/shadow/sessions/2026/11/18/rollout-2026-11-18T16-07-43-01a1edb2-8c48-7b62-a691-dfde46f3b7f0.jsonl:417) |
+| H12 | `739ecb57e023d994d57c2b7b6840687800c8e81a` | 11-25 01:57:50 | [R14:278](/Users/ronnie/.codex/sessions/2026/11/25/rollout-2026-11-25T01-38-57-01a20ea3-adb8-7f41-8e29-828c54fc83eb.jsonl:278) |
+| H13 | `3efcc30ca710fca2a9c432ac499f5d28ea7d7ef7` | 11-26 01:45:27 | [R15:662](/Users/ronnie/.codex/sessions/2026/11/26/rollout-2026-11-26T00-43-23-01a21397-2a2e-7f33-aa61-82d6d57b9a91.jsonl:662) |
+| H14 | `f8ce6e99286387496fc58f5b792f2cc9e2fc20d6` | 11-30 23:49:08 | Git 物件／diff；工具輸出缺口見 T12 |
+
+
+輔助 Git 歸因：`a9f9f0bea21781bee085f50eceae70f9943e920e` 的
+`component/smart/memory.go` 已使用無協定的 config／group／target unwrap key、非 CDN ASN
+別名及 first-writer-wins；`83f6444bc68e87a9e63cc0284c92636243a902c5` 為更早的 ASN／穩定選點
+沿革（該版尚帶協定，不能說它已等同後來的共用）。
+`86ece76999099381aaee80cb1410e0a8ecd2eeac` 的 `Smart.StatusTest` 已探測 host 根路徑；
+`5f29934a` 才補 403／405 分類。`dc902107302505db81477f624eb864a36f14098a` 是九月 UDP
+實驗的實際撤銷。以上為 Git 歸因，不代表另有使用者新提出相同策略。
+
+## 覆蓋範圍與限制
+
+重用 [0007 原取證報告](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/REPORT.md)、
+[key-evidence](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/key-evidence.json)、
+[relevant-user-evidence](/Users/ronnie/.codex/tmp/smart-election-origin-20261201/relevant-user-evidence.json)
+與其 shadow；九月三段、11/14–15 兩段及已知 UDP 修補不重做全面搜尋。
+本輪新增原文與工具輸出位於
+[本機取證目錄](/Users/ronnie/.codex/tmp/smart-patch-intents-20261201)，包括 metadata、shadow
+manifest、逐項訊息、提交工具輸出、Git diff 比對與來源覆蓋表；不加入 Git。
+
+搜尋 worker 固定 `[2026-08-01T00:00:00+08:00, 2026-12-02T00:00:00+08:00)`、Asia/Shanghai、
+limit 0；排除原回顧 `01a22db3-0e2b-74a1-9259-ddaeba28fefd` 與本任務
+`01a22e6c-4604-7512-b5c5-68f0547c72ca`，M01 再由主代理按已知 UUID 單獨取證。
+初始 scanner 只讀未壓縮 `.jsonl`，232 files／96 roots、truncated_sessions=0；該結果有
+`.jsonl.zst` 缺口，不能用來宣稱舊任務不存在。先重用 active／archived history metadata
+定位，再僅對相關 root 建 shadow。T02 額外以 10/25–26 的 89 個壓縮候選檔按提交 hash
+定位，才找到非 localClash cwd 的來源；沒有解壓全部歷史。
+
+精確初掃為 discovered=232、parsed=110、skipped_subagents=76；App history 重用 1,606
+entries。本輪選定 scope 為 8 roots／11 完整分段，discovered／parsed=11、
+truncated_sessions=0；其餘關聯由原取證補齊。新建五個 shadow，其中「顯示當前版本號」
+候選與來源無直接關聯，未引用；也未用另一個已排除的候選補出需求。
+
+本登記實際引用 R01 至 R16 的 12 個原始 root、16 個分段，另加 M01 一個已知 root／分段；
+完整分段身分與必要後續使用者修正已納入已讀來源。長期診斷 thread 的 heartbeat、
+代理建立任務及使用者本人訊息分別取證，沒有把 automation prompt 變成原始要求。
+「已讀來源未見撤回」只限這些分段與取樣時點，不能泛稱所有歷史／未來沒有修正。
+
+兩個主要缺口繼續有效：T09 最初的使用者派送修復原文未定位，但有完成說明後接受提交；
+T12 原設計授權與 Git 實作關聯成立，最後 commit 的工具輸出／接手 thread 未定位。
+此外 ASN／一般跨協定 winner、root probe 與各種數值門檻的獨立使用者優劣決策未獲證實。
+這些應在未來重構時帶著證據重新評估，不用現行測試倒推成永久需求。

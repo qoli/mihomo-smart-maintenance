@@ -1,0 +1,313 @@
+# Patch 原始目的與維護邊界
+
+狀態：Active（意圖索引；來源證據的限制逐項標示）。Owner：Smart 來源維護。
+取證日期：2026-12-01；時間使用 Asia/Shanghai。
+
+本輪 22 項取證基準為維護 repo `6fa1850992c65fe360204b7a2e29b8eeef36a4fd`。
+原對話的 A07 拆分另在進行，下文描述原取證基準；新增拆分的對應需在該重構完成時同步。
+
+本文件回答「為甚麼需要這個行為、哪些做法可以替換、甚麼時候可以退出」。
+原始使用者要求、接受設計的上下文、thread 身分與提交證據見
+[來源登記](PATCH_INTENT_SOURCES.md)。現行實作以程式與 registry 為準；測試結果以 run evidence
+為準。當輪的價值審查與新增上游對照由原對話及其 run evidence 擁有，本索引只維護意圖與
+來源。本次只補文件，沒有重新驗收歷史網路現象，也沒有決定採用或退役任何 Patch。
+
+## 閱讀與責任
+
+取證基準中，root 的 [series](../Patches/Mihomo/series) 有 14 份凍結歷史 Patch，負責舊 fork Go tree 的重現；
+[alpha series](../Candidates/alpha/Patches/Mihomo/series) 有 8 份新版候選 Patch，負責獨立候選。
+這是兩個維護範圍，不是 22 份同時套用。以下 H／A 是文件中的身分，數字沿用各自檔名；
+套用順序仍只由各自 series 決定。兩份同號 Patch 不必承擔相同責任。
+
+原始任務與 Patch 是多對多：T01 產生 H01／H02／H03；T06 同時影響選舉、串流、觀測；
+A07 合併數個不同日期的任務；A10 合併監測、影片、串流修正與 UDP 否決。registry 的
+`origin_commit` 是來源線索，不能把單一欄位當成完整需求或宣稱其餘責任由同一 prompt 指定。
+
+來源分為四層：**使用者明示**、**使用者接受的 Codex 提案**、**當年實作選擇／上游繼承**、
+**未證假設／來源缺口**。提交存在與測試通過只能支持實作／驗證事實，不能單獨升格為第一層。
+新對話的代理派送 input 另標身分，必須回查父 thread 的實際使用者訊息。
+
+沿用 [維護 SOP](MAINTENANCE.md) 的 owner：Smart 私有狀態與必要 hook 在此維護，
+localClash 擁有訂閱、池準備及 runtime，LuCI 擁有 OpenWrt 接管。需求可以持續存在，
+Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新評估。上游等價時優先縮小或退出，
+保留真正可觀察的契約；需求改變時記錄具體決定，不用刪測試冒充等價。
+
+## 22 個 series 項目的關聯索引
+
+來源 T 編號指向原始任務；適配 M01 只說明 2026-12-01 的候選重建，不替代原始需求。
+契約的正式行為與限制由 [root](../Contracts/contracts.json)／
+[alpha](../Candidates/alpha/Contracts/contracts.json) 各自擁有。
+
+| 身分與精確 Patch 路徑 | 原始任務 | 現有契約 | 新版／歷史對應及意圖說明 |
+|---|---|---|---|
+| [H01：Patches/Mihomo/0001-preserve-active-connections.patch](../Patches/Mihomo/0001-preserve-active-connections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-01 | A07、A08；[連續性](#h01) |
+| [H02：Patches/Mihomo/0002-coordinate-successful-elections.patch](../Patches/Mihomo/0002-coordinate-successful-elections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-02、03 | A07、A09；[成功選舉與分類](#h02) |
+| [H03：Patches/Mihomo/0003-monitor-and-trace-connections.patch](../Patches/Mihomo/0003-monitor-and-trace-connections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-04、05 | A10、A11；[持續觀測](#h03) |
+| [H04：Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](../Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | [T02](PATCH_INTENT_SOURCES.md#t02) | DT-01 | A04；[目的 IP](#h04) |
+| [H05：Patches/Mihomo/0005-recover-stalled-smart-doh.patch](../Patches/Mihomo/0005-recover-stalled-smart-doh.patch) | [T03](PATCH_INTENT_SOURCES.md#t03) | SC-06 | A12；[同筆 DoH](#h05) |
+| [H06：Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | [T04](PATCH_INTENT_SOURCES.md#t04) | SC-07 | A06；[排程存續](#h06) |
+| [H07：Patches/Mihomo/0007-reselect-sustained-slow-video.patch](../Patches/Mihomo/0007-reselect-sustained-slow-video.patch) | [T05](PATCH_INTENT_SOURCES.md#t05)、[T06](PATCH_INTENT_SOURCES.md#t06) 的後續收斂 | SC-04 | A10；[影片證據](#h07) |
+| [H08：Patches/Mihomo/0008-preserve-priority-and-streams.patch](../Patches/Mihomo/0008-preserve-priority-and-streams.patch) | [T06](PATCH_INTENT_SOURCES.md#t06) | SC-01、02、03、04、05 | A07、A08、A10；[優先層回升](#h08) |
+| [H09：Patches/Mihomo/0009-require-udp-capability.patch](../Patches/Mihomo/0009-require-udp-capability.patch) | [T07](PATCH_INTENT_SOURCES.md#t07) | SC-02、04 | A07；[UDP 能力](#h09) |
+| [H10：Patches/Mihomo/0010-separate-tcp-udp-elections.patch](../Patches/Mihomo/0010-separate-tcp-udp-elections.patch) | [T08](PATCH_INTENT_SOURCES.md#t08) | SC-02 | A07；[協定隔離](#h10) |
+| [H11：Patches/Mihomo/0011-budget-udp-candidate-dials.patch](../Patches/Mihomo/0011-budget-udp-candidate-dials.patch) | [T09](PATCH_INTENT_SOURCES.md#t09) | SC-02、03 | A07；[UDP 時間](#h11) |
+| [H12：Patches/Mihomo/0012-isolate-destination-families.patch](../Patches/Mihomo/0012-isolate-destination-families.patch) | [T10](PATCH_INTENT_SOURCES.md#t10) | SC-02 | A07；[地址家族](#h12) |
+| [H13：Patches/Mihomo/0013-veto-unanswered-udp-exits.patch](../Patches/Mihomo/0013-veto-unanswered-udp-exits.patch) | [T11](PATCH_INTENT_SOURCES.md#t11) | SC-02、04、05 | A10；[UDP 否決](#h13) |
+| [H14：Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch](../Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch) | [T12](PATCH_INTENT_SOURCES.md#t12) | SC-02、03、04、05 | A10 與 A07 整合；[交付前重選](#h14) |
+| [A04：Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](../Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | T02、[M01](PATCH_INTENT_SOURCES.md#m01) | DT-01 | H04；[候選差異](#a04) |
+| [A06：Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | T04、M01 | SC-07 | H06；[候選差異](#a06) |
+| [A07：Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch](../Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch) | T01、T06、T07、T08、T09、T10、M01 | SC-01、02、03 | H01、02、08、09、10、11、12；[候選差異](#a07) |
+| [A08：Candidates/alpha/Patches/Mihomo/0008-retain-active-streams.patch](../Candidates/alpha/Patches/Mihomo/0008-retain-active-streams.patch) | T01、T06、M01 | SC-01 | H01、08；[候選差異](#a08) |
+| [A09：Candidates/alpha/Patches/Mihomo/0009-preserve-root-probe-policy.patch](../Candidates/alpha/Patches/Mihomo/0009-preserve-root-probe-policy.patch) | T01、M01 | SC-03 | H02；[候選差異](#a09) |
+| [A10：Candidates/alpha/Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch](../Candidates/alpha/Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch) | T01、T05、T06、T11、T12、M01 | SC-01、02、03、04、05 | H03、07、08、13、14；[候選差異](#a10) |
+| [A11：Candidates/alpha/Patches/Mihomo/0011-observe-connection-phases.patch](../Candidates/alpha/Patches/Mihomo/0011-observe-connection-phases.patch) | T01、M01 | SC-05 | H03；[候選差異](#a11) |
+| [A12：Candidates/alpha/Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch](../Candidates/alpha/Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | T03、M01 | SC-03、05、06 | H05；[候選差異](#a12) |
+
+## 歷史責任的設計邊界
+
+<a id="h01"></a>
+### H01：成功撥號不應破壞既有流量
+
+目的來自 T01 的 Pinterest 不穩與「破壞 Smart 工作特性、變成快速輪換」；
+使用者要求修改、重新驗收及補清 commit 說明。`efe02b91` 移除成功 TCP／UDP 路徑的兩個
+`closeSameConnection` 呼叫，是當年的最小解法。可觀察行為是新 winner 成功不能成為關閉
+其他既有串流的理由；不代表失效連線或明確手動封鎖一律不能關閉。品質處置後來經 T06 收斂。
+上游能在換 winner／key／優先層時維持資料交換，並有相應外部串流證據，即可退出差異；
+不能只證明 helper 不呼叫 close。當年 EOF 與 QUIC 的混合現象不等於所有 QUIC 都由此造成。
+
+<a id="h02"></a>
+### H02：成功結果協調與失敗語意
+
+T01 的後續指出第一個修復仍未解決全部漂移。Codex 提議單一 refresh leader、followers
+等待成功 winner，使用者授權修改並在完整說明後要求 commit；`5f29934a` 為直接實作。
+成功才發布、無 winner／真正失敗可辨識、競速取消不計節點故障，以及無 transport error 的
+403／405 不自動成為節點壞掉，是此提交的接受設計。403／405 只代表探測可達，不能證明
+真正業務 URL 或帳號可用。coordinator、十個候選、key 字串與鎖均是實作。
+ASN 與一般 TCP／UDP 共用 cache 是舊上游繼承，T08／T10 另限縮進行中等待鍵；不把它們
+升格為使用者禁止上游改進的政策。無 Patch 的上游在同等成功／失敗／取消與外部並發情境
+仍滿足目的時可退出；僅共享函式或分類 helper 測試通過不夠。
+
+<a id="h03"></a>
+### H03：持續觀測與可關聯診斷
+
+目的與接受過程見 T01 的後半段。`48e6b0c3` 同時引入 tracker 差分監測與分階段 timing；
+其最初的品質處置不能覆蓋 T06 後來保留一般互動串流的修正。應保留的是既有活動連線的
+持續觀測能力，以及建連、首次寫入／讀取、關閉事件的可關聯性；未觀測的 first-write 保持
+`unobserved`；核心 first-read 不能直接當作業務 HTTP 首包。掃描週期、tracker 尋址與 wrapper
+形狀屬實作，不是使用者指定的介面。
+上游提供等效資料、事件關聯與 relay 快路徑時，A10／A11 可各自縮小或退出；不需保存舊
+監測器。具體吞吐門檻的合理性與所有傳輸解包路徑都不能由當年的局部驗證概括。
+
+<a id="h04"></a>
+### H04：DNS 映射後仍撥向原目的 IP
+
+T02 的原始症狀是 ViuTV 播放 CDN 403，使用者要求查 headers／body、出口 IP／網址簽名並
+修復後用 Safari 實播；該 thread 標題與 cwd 均不在 Mihomo，詳見來源卡。`ab654584` 讓路由仍用域名 metadata，
+實際 TCP 撥號使用已解析／映射的真實目的 IP，避免出口重新 DNS 改變目的 CDN。
+`metadata.Pure()` 是沿用上游介面的實作，不是只接受此 helper 的需求。DNSMapping／DNSHosts
+的 IPv4／IPv6 要保留真實 IP；無有效 IP、顯式域名與 Fake-IP 仍須維持其域名語意。
+上游在實際 tunnel → SOCKS wire／echo 保持這些正負案例及產品行為，可退出 H04 的候選
+差異。不能從現行一行修復倒推出使用者當年逐項指定了這些測試。
+
+<a id="h05"></a>
+### H05：靜默 DoH 的同筆查詢備援
+
+T03 的 DNS 延遲／靜默問題促成 `fd988888`。應維持的是 Smart TCP DoH 在同一筆查詢的
+原期限內仍有恢復機會，只有有效 DNS 回覆才能採用替代 client；舊 HTTP/2 的活動請求不能
+因換 client 被中斷。使用者明確要求用相同 macOS 五十線路離線基線重測，並分記失敗判定、
+重選、備援撥號及有效回覆耗時；這是當次驗證要求。Smart／selector／DNS dialer hooks、
+競速延遲與候選配置是實作責任，不因此把產品永遠限制為五十候選或固定私有 helper。
+取消／期限不得污染節點成敗統計。
+上游以等價的查詢內恢復與資源生命週期通過實際 loopback TLS／DoH、client 續用及並行情境，
+再補產品所需真實出口證據，可退出差異。離線五十候選結果不代表實際 HTTP/3／正式 router
+驗收，也不能證明所有 DNS 慢查詢都屬同一原因。
+
+<a id="h06"></a>
+### H06：一次啟動失敗不終止模型更新排程
+
+T04 與 `70b29c87` 對應。應保持啟動下載失敗後舊模型仍可服務，下一個既有排程 tick
+繼續更新；有效新模型才寫入與 reload。把初次失敗的 `return` 改成繼續排程是實作，
+沒有新增來源、密集重試或忽略格式驗證的授權。取得模型時間等其他早退路徑、模型 feature
+order 與整體模型品質不由此修補證明。上游等價保留舊模型與下一次排程，正負回歸通過後
+可退出；不需要永遠保留當年的函式拆法或測試時鐘。
+
+<a id="h07"></a>
+### H07：影片持續劣化才觸發限定處置
+
+T05 與 `f2eb0e6d` 增加已識別影片 TCP／UDP 的持續低吞吐證據、受影響連線處置及
+node＋wildcard＋協定範圍冷卻。T06 隨後明確接受一般低吞吐互動串流繼續服務，不能把
+影片例外擴大為所有 TLS 的低速關閉規則。特定 YouTube CDN 判斷、連續採樣與固定門檻
+是當年實作／校準，需以原始問題與誤判成本評估，不能以現有測試常數當作使用者政策。
+可觀察行為是持續影片證據可供後續選點及 localClash 池資格消費，暫停下載會重置採樣，
+處置不越出作用範圍；下輪仍能取得上一輪後的新確認證據，不受短冷卻先到期影響。
+真實播放收益、長時間穩定性與誤判率仍需產品證據；上游等價或使用者決定改變影片處置時，
+保留消費／觀測責任並縮小或退出實作，不能只刪測試改成永遠不處置。
+
+<a id="h08"></a>
+### H08：較高優先層可回升，慢握手仍有機會
+
+T06 使用者觀察 ChatGPT 出口長期落在 NL／低倍率，要求驗收是否過早放棄高權重可用節點。
+在三輪觀察後接受「按你的建議重構」：有界先發、在總期限內讓稍慢的可用節點完成、
+低倍率 winner 不因不斷命中而永久排除重新比選，較高倍率合格出口恢復後可接新請求，
+既有串流繼續傳輸。`003382c9` 實作這組設計。倍率不是永遠選 US 的保證。
+先發窗口公式、cache 時戳／閒置期限與具體時間值是實作；扣分主因與重構帶來多少現場改善
+仍未定量證實。上游在相同可觀察優先／期限／回升／串流案例等價時，可改用其選擇器，
+不必維持舊算法。只讓舊 helper 測試通過不能證明新版排名更差或舊策略較佳。
+
+<a id="h09"></a>
+### H09：UDP 的所有自動候選分支都符合能力
+
+T07 父 thread 的明示要求是修正兩段備選，讓所有 UDP 流量排除不支援 UDP 的節點並從
+原裝置重測；`70dcb22d` 是實作。能力應在正常、放寬及備選分支都有效，不能在候選不足時
+拿 TCP-only 成員充數。`SupportUDP()` 與分支位置是實作；不因此更改一般 winner cache 範圍
+或要求所有節點都支援 UDP。上游對所有實際入口及等待者提供等價能力檢查即可退出；
+單測一個 filter 函式不能覆蓋這項目的。
+
+<a id="h10"></a>
+### H10：TCP 的選舉結果不污染 UDP 的進行中等待
+
+T08 使用者選取「37 筆 UDP 收到不支援 UDP 的 winner」說明，要求另開對話修復；
+`2aa4c057` 讓 TCP／UDP 的進行中 flight 分開，同協定保留去重。具體等待鍵加協定是實作；
+一般 winner cache 是否分協定是另一個策略問題，不能由此任務推成使用者已決定全部拆開
+或永久共用。上游在跨協定並發、同協定去重與候選 UDP 能力上等價，即可退出該差異。
+單看兩個 key 不同，不能證明實際 caller／follower 已接線。
+
+<a id="h11"></a>
+### H11：後續 UDP 候選仍有原期限內的撥號機會
+
+T09 的新任務由代理在觀測／建議 heartbeat 後自行開出，未找到當時使用者直接派送修復的
+原文；後續使用者要求提交實作，兩種證據必須分開。代理 input 中的錯誤數據與逐項要求
+不能冒稱使用者原始規格。`a1c312ed` 得到的修正是避免第一個 UDP 候選耗盡所有原請求
+預算，後續候選在同一原期限內仍可嘗試。子 deadline 的分配公式與迭代方式是實作，
+不是允許延長總期限或吞掉真正失敗。取消／期限與 transport failure 必須分開。
+上游在第一候選靜默、後續可用、總期限及取消的實際入口回歸等價時可退出；仍需分開判斷
+線路可達性、TCP 的其他問題，不能把一次修補宣稱為全部 Reddit 失敗的根因。
+
+<a id="h12"></a>
+### H12：IPv6 的進行中失敗不提前傳給 IPv4
+
+T10 使用者選取 Telegram 的 IPv6 失敗連帶使五筆 IPv4 提前失敗的說明，要求新對話修復。
+`739ecb57` 對同 SmartTarget 的進行中等待按 IPv4／IPv6／hostname 隔離，同協定同家族
+仍去重。這是避免不相干 caller 共用尚未完成的結果；不是替換 DNS、永久拆分所有
+winner cache，或承諾節點的每個地址都可達。key 組合是實作。
+上游在 IPv6 失敗與 IPv4 可用的並發 caller、hostname 邊界及同類去重案例等價即可退出；
+現有 winner cache 範圍與地址家族 flight 範圍必須分開評估。
+
+<a id="h13"></a>
+### H13：無回包是後續 UDP 出口的負面證據
+
+T11 與 `3efcc30c` 對應新的 UDP/443 無回包否決。應保持 association 建立成功即交付，
+既有通道可以收遲來的回包，完全無回包的 node＋wildcard 只在後續自動 UDP 選點被否決；
+不能刪共用 TCP winner、污染 host-failure 或追溯關閉已交付 association。
+128 bytes／5 秒觀測、五分鐘冷卻及 `udpNoResponses` 的具體表示屬實作與繼承校準，
+其授權層次見來源卡。沒有應用回應並不等於證明所有 UDP 均不可用。
+上游等價處理協定範圍、遲回包、自然下一筆換線與可觀測狀態時可退出。
+九月已撤銷的「首個 UDP 回包才完成選舉」實驗不能因這個新任務被重新帶回。
+
+<a id="h14"></a>
+### H14：交付前失去資格，仍完成原呼叫
+
+T12 與 `f8ce6e99` 在 T11 的生命週期取捨上，增加候選選中後、association 尚未交付時
+冷卻失效的同次重選。原本 Smart 呼叫會回傳冷卻錯誤，現場 warning 不能單獨證明外層
+請求最終失敗。應先完成原 flight，再沿原 context／原總期限重選；只有明確的交付前冷卻觸發此路徑，
+等待者能辨識包裝後錯誤，取消／期限不算節點 transport failure。錯誤型別及迴圈位置是實作。
+不改 H13 的成功交付時機，不重開已交付通道，不為其他錯誤建立隱性重試。
+無 Patch 上游在撥號前／後資格失效、leader／follower、取消及原期限情境等價時可退出。
+來源卡另區分需求提出、修正實作與最後提交日期，避免用檔名日期推斷授權。
+
+## 新版候選如何承接目的
+
+以下共同適用：原始目的由上面的 H／T 關聯擁有，候選重建證據由 M01 擁有；
+不把 M01 的遷移 prompt 視為使用者逐項新創這些算法。這裡描述本次查核的候選，後續
+原對話對 A07 的改善應另更新來源與實作對照，不由本文件預先宣告完成。
+
+<a id="a04"></a>
+### A04：目的 IP 的最小適配
+
+承接 H04／T02；M01 第一階段提交 `08cafcd9`。只重建 TCP 撥號入口的必要差異，歷史
+檔尾格式不屬目的。遵守 H04 的正負行為與退出條件；候選 wire 測試證明範圍見 MIGRATION，
+不把新測試寫成當年使用者原文或全平台驗收。
+
+<a id="a06"></a>
+### A06：排程存續的適配
+
+承接 H06／T04；M01 第一階段提交 `08cafcd9`。沿用上游模型下載與驗證，抽出 tick
+入口供回歸驗證只是可替換的 test access。退出仍以舊模型及下一個排程是否存續判斷。
+候選沒有解決所有 updater 早退路徑或證明模型品質，不能擴大此目的。
+
+<a id="a07"></a>
+### A07：合併選舉正確性與舊策略的責任
+
+M01 第二階段提交 `0064fb2d`，合併 H01／H02／H08 至 H12 的七個 origin commits，
+對應 T01、T06 至 T10。成功 winner、late follower 身分、協定／家族 flight、UDP 能力、
+總期限與優先層回升均有各自起源，不能歸成單一「保持舊 Smart」需求。
+新版 Store、metric/error wrappers 與 ranker 可沿用；不可變選舉身分、cache mutex、
+ASN 別名與一般 TCP／UDP 共用 winner 的具體形式都不是永久要求。
+ASN／一般共用源自舊上游；未找到使用者獨立要求其優於新版設計的證據。
+應以 H02／H08 至 H12 的可觀察行為逐項評估上游差距，能等價就逐項縮小；
+不以舊私有 helper 測試或現行 cache 表示法阻擋重構。優先策略比較與現場收益仍有缺口。
+
+<a id="a08"></a>
+### A08：把串流生命週期從選舉分開
+
+registry 主要 origin 為 `efe02b91`，完整目的還包含 H08／T06 對一般 TLS 品質處置的後續修正；
+M01 第二階段提交 `0064fb2d`。承接 H01／H08，換 winner、站點 key、品質或倍率回升只
+改變新請求，普通既有串流繼續；明確手動封鎖仍可關閉。無 caller 的 helper 與舊 cleanup
+結構可刪，不必永遠保留空 hook。退出須核對實際 tracker／資料交換及需要的外部串流驗證。
+
+<a id="a09"></a>
+### A09：維持可達性政策，不新增地區判斷要求
+
+承接 H02／T01 的 403／405 分類，M01 第二階段提交 `0064fb2d`。host 根路徑 StatusTest
+本來就是舊上游入口；改回它以避免新版 robots.txt／內容分類改變已接受的可達性語意，
+屬遷移相容決策。未找到使用者獨立要求「永遠不得使用 robots.txt」的原始證據。
+`/?z=`、timeout 與 probe API 都是實作；根路徑回應不能保證服務、地區或帳號可用。
+上游的實際 Smart probe 入口在 403／405、真正 503、取消／期限等情境等價即可縮小／退出；
+若要採用新的封鎖政策，應提出具體產品決定，不以分類 helper 測試代替。
+
+<a id="a10"></a>
+### A10：多個觀測與處置任務的整合
+
+M01 第三階段提交 `6fa18509`，合併 H03／H07／H08／H13／H14，對應 T01、T05、T06、
+T11、T12。影片劣化、UDP 無回包、一般 TLS 保留、交付前冷卻重選與 localClash 消費
+是不同目的，應允許分別退役。沿用新版 Store、wrappers 與 loss windows；不必複製
+舊 common/net／callback。候選影片與 UDP 時鐘採樣及 consumer 測試屬驗證，不創建新需求。
+退出需各分支在真正選點／tracker／消費入口等價，影片收益與誤判仍待產品證據。
+不能以退役影片關閉為由刪除 UDP 否決，也不能用觀測 JSON 存在代替後續選點真的避開出口。
+
+<a id="a11"></a>
+### A11：重用上游 callback 的薄診斷層
+
+承接 H03／T01 的分階段診斷；M01 第三階段提交 `6fa18509`。相同 trace／tracker ID、
+保留原 latency 意義、缺失 first-write 時標 unobserved，是可觀察責任；新的 timing struct
+與 callback 接線可改用上游能力。上游提供等價事件與實際 wrapper／relay 行為時可退出。
+未證明所有傳輸協定解包快路徑，不能因單一 callback helper 測試而宣稱全面零成本。
+
+<a id="a12"></a>
+### A12：查詢備援與資源歸屬的重建
+
+承接 H05／T03；M01 第三階段提交 `6fa18509`。同筆原期限、有效 DNS 回覆才換 client、
+保留舊 HTTP/2 活動請求與取消統計語意，是要守住的行為。GotConn 前的握手歸屬、取消釋放
+socket、主／備援各自複製 DNS request，是本次移植缺陷修正，不得倒寫成 11 月使用者原始
+逐項要求或宣稱直接上游已有同樣缺陷。退出依 H05 的實際查詢、並行與資源生命週期證據；
+本機五十候選與正式出口／HTTP/3 wire／router 驗收分開。
+
+## Aether 參考如何落在此處
+
+唯讀參考為本機 SyncnextHybrid `34c78345ee8c2824e035292af3cd939b922fa4be` 的
+[維護 SOP](/Volumes/Data/Github/SyncnextProjects/SyncnextHybrid/Docs/HYBRID_MAINTENANCE_SOP.md:457)。
+其 0008 退役案例區分了「取消確實發生、沒有後續請求」與舊 `sourceOpened` 回呼的內部時序，
+改用上游實作並保留獨立行為測試；第 688 行附近另記使用者接受原生 held-source 路徑後，
+原本自訂 networking 的需求如何收斂。這些是本機文件的歷史記載，本次未重驗 Aether。
+
+此處對應的做法是：先找原始目的與後續決定，再以實際 caller／資料交換／取消等行為判斷
+上游差距，最後決定留下最小差異、重構或退出。A07 的舊 cache／ASN 表示法、A10 的舊
+監測器及 A12 的私有 hook，均不能只因原測試依賴它們就永久保留。反之，移除 Patch 也
+不能連帶刪除使用者仍需要的串流、UDP 資格或查詢恢復責任。授權與 owner 仍依本 repo SOP。
+
+## 日後更新
+
+新增、合併、拆分或退役時，在此更新 Patch → T／M → 契約關係及可替換部分，來源卡只補
+必要原文引用和後續決定。不要累積另一份版本／發布表，也不要將整段對話存入 Git。
+實際 stack 改變仍按 [MAINTENANCE](MAINTENANCE.md#原始意圖追溯) 同步可執行 metadata
+與適用證據；本索引不是新的執行 registry。
