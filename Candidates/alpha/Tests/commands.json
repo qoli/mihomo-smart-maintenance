@@ -15,6 +15,22 @@
       "env": {
         "CGO_ENABLED": "0"
       }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "-run",
+        "^(TestSmart|TestShouldRecordSmartDialFailure|TestUnwrapCache)",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
     }
   ],
   "shared": [
@@ -29,6 +45,12 @@
         "./component/resource",
         "./component/smart/lightgbm",
         "./adapter/outbound",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "./common/callback",
+        "./common/net",
+        "./tunnel/statistic",
+        "./component/smart/tcpstats",
         "-count=1",
         "-v"
       ],
@@ -50,6 +72,12 @@
         "./component/resource",
         "./component/smart/lightgbm",
         "./adapter/outbound",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "./common/callback",
+        "./common/net",
+        "./tunnel/statistic",
+        "./component/smart/tcpstats",
         "-count=1"
       ],
       "env": {
@@ -79,6 +107,34 @@
         "with_gvisor",
         "./...",
         "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "shared-gvisor": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "./component/updater",
+        "./tunnel",
+        "./constant",
+        "./component/resource",
+        "./component/smart/lightgbm",
+        "./adapter/outbound",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "./common/callback",
+        "./common/net",
+        "./tunnel/statistic",
+        "./component/smart/tcpstats",
+        "-count=1",
+        "-v"
       ],
       "env": {
         "CGO_ENABLED": "0"

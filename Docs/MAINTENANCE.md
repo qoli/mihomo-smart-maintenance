@@ -129,8 +129,9 @@ binary 版本由上游 SHA 與 manifest hash 組成，建置結果另記資產 S
 Go 命令明確使用 `-buildvcs=false`，避免把外層維護 repo 的 VCS 狀態誤當成生成核心的來源；
 實際來源由上述 pin、manifest 及 tree 識別。
 
-目前 SC-06 的 50 候選離線實驗尚未轉成 checked-in contract test；SC-01 的外部長串流、
-CI-01 的完整包裝／UPX／rolling 與真實 router 同樣需要獨立證據。focused 通過不補齊這些缺口。
+目前 SC-06 的 50 候選離線實驗尚未轉成 checked-in contract test；SC-01 已有本機受控
+CONNECT／tracker／逐塊串流 oracle，正式 router／真實長時間串流、CI-01 的完整包裝／UPX／rolling
+仍需要獨立證據。SC-02／03 的基礎整合也不補齊第三階段的冷卻／timing 接線。
 涉及 iStoreOS 時，從 localClash 的 `.codex/skills/localclash-istoreos-test/SKILL.md`
 選測，使用可拋棄 QEMU、正式入口與獨立外部 oracle；不操作正式 router 補做驗收。
 

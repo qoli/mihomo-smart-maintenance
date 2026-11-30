@@ -1,0 +1,38 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index f71dff80..f9db9e93 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -2059,23 +2059,23 @@ func (s *Smart) noteExitSuccess(proxy C.Proxy, host, target, node string, verdic
+ }
+ 
+ func (s *Smart) probeVerdict(proxy C.Proxy, host string) smart.Verdict {
+-	prober, ok := proxy.(smart.StatusProber)
+-	if !ok {
+-		return smart.Verdict{Action: smart.VerdictIgnore, Reason: "no probe support"}
+-	}
+-
+ 	parent := s.ctx
+ 	if parent == nil {
+ 		parent = context.Background()
+ 	}
+-	ctx, cancel := context.WithTimeout(parent, smart.ProbeTimeout)
++	ctx, cancel := context.WithTimeout(parent, C.DefaultTCPTimeout)
+ 	defer cancel()
+-
+-	result, err := prober.StatusProbe(ctx, smart.ProbeURL(host))
++	status, ok, err := proxy.StatusTest(ctx, "https://"+host+"/?z="+strconv.FormatInt(rand.Int63(), 10))
++	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
++		return smart.Verdict{Action: smart.VerdictIgnore, Reason: "probe canceled or expired"}
++	}
+ 	if err != nil {
+-		return smart.ClassifyProbeError(err)
++		return smart.Verdict{Action: smart.VerdictIgnore, Reason: err.Error()}
++	}
++	if smartStatusProbeAccepted(status, ok) {
++		return smart.Verdict{Action: smart.VerdictReachable, Reason: "host root reachable"}
+ 	}
+-	return smart.ClassifyResponse(result.StatusCode, result.Header, result.Body, time.Now())
++	return smart.Verdict{Action: smart.VerdictRecord, Reason: "host root failed", TTL: 0}
+ }
+ 
+ func (s *Smart) InitSmart() {

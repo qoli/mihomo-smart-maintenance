@@ -1,0 +1,81 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 6b2dd6db..f71dff80 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -972,41 +972,11 @@ func (s *Smart) getASNCode(metadata *C.Metadata) string {
+ 	return metadata.DstIPASN
+ }
+ 
+-// recordSiteKey marks a site as keyed by itself; the first mark also closes the site
+-// connections that still key by a network, so the service converges on one exit.
++// recordSiteKey remembers a site without interrupting streams using an older key.
+ func (s *Smart) recordSiteKey(metadata *C.Metadata, site string) {
+-	if site == "" {
+-		return
+-	}
+-	if _, recorded := s.siteKeyCache.Load(site); recorded {
+-		return
+-	}
+-	if s.siteKeyCache.Size() >= siteKeyCacheLimit {
+-		return
+-	}
+-	if _, recorded := s.siteKeyCache.LoadOrStore(site, true); recorded {
+-		return
++	if site != "" && s.siteKeyCache.Size() < siteKeyCacheLimit {
++		s.siteKeyCache.LoadOrStore(site, true)
+ 	}
+-
+-	statistic.DefaultManager.Range(func(tracker statistic.Tracker) bool {
+-		if tracker.ID() == metadata.UUID {
+-			return true
+-		}
+-		info := tracker.Info()
+-		if info == nil || info.Metadata == nil || info.Metadata.WildcardTarget != site {
+-			return true
+-		}
+-		target := info.Metadata.SmartTarget
+-		if target == site || target == "" || smart.IsRuleTarget(target) {
+-			return true
+-		}
+-		if !lo.Contains(tracker.Chains(), s.Name()) {
+-			return true
+-		}
+-		info.Metadata.SmartBlock = "degraded"
+-		_ = tracker.Close()
+-		return true
+-	})
+ }
+ 
+ func (s *Smart) needsASNKey(target, asn string) bool {
+@@ -1870,9 +1840,12 @@ func (s *Smart) ruleExcluded(target, node string) bool {
+ 	return failNodes[node] != 0
+ }
+ 
+-// closeSameConnection closes the other connections of the target so it keeps a single exit:
+-// force drops them all because the node was dropped, otherwise only the ones on another node.
++// closeSameConnection is reserved for explicit blocks and scoped quality actions.
++// Election success and ordinary TLS quality changes only affect future requests.
+ func (s *Smart) closeSameConnection(metadata *C.Metadata, proxyName, target string, force bool) {
++	if !force || (metadata.SmartBlock != "blocked" && smartOrdinaryTLS(metadata)) {
++		return
++	}
+ 	statistic.DefaultManager.RangeSmartTarget(target, func(id string) bool {
+ 		if id == metadata.UUID {
+ 			return true
+@@ -1884,12 +1857,11 @@ func (s *Smart) closeSameConnection(metadata *C.Metadata, proxyName, target stri
+ 		if !lo.Contains(tracker.Chains(), s.Name()) {
+ 			return true
+ 		}
+-		if force {
+-			tracker.Info().Metadata.SmartBlock = "degraded"
+-			_ = tracker.Close()
+-		} else if proxyName != "" && !lo.Contains(tracker.Chains(), proxyName) {
+-			_ = tracker.Close()
++		if metadata.SmartBlock != "blocked" && smartOrdinaryTLS(tracker.Info().Metadata) {
++			return true
+ 		}
++		tracker.Info().Metadata.SmartBlock = "degraded"
++		_ = tracker.Close()
+ 		return true
+ 	})
+ }

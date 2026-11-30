@@ -1,7 +1,8 @@
 # 從歷史 fork 遷移至 Patch 維護
 
-狀態：Partial。第一階段 DT-01／SC-07 的適配及共享回歸已完成；其餘 Smart 契約、
-完整套件問題、分發與產品驗收仍待完成。root 整體 pin 尚未提升。
+狀態：Partial。第一階段 DT-01／SC-07 已完成；第二階段 SC-01／02／03 的基礎整合
+已納入獨立候選。與影片／UDP 冷卻及完整 timing 的交界、其他 Smart 契約、完整套件問題、
+分發與產品驗收仍待完成。root 整體 pin 尚未提升。
 
 ## 已建立的基線
 
@@ -26,11 +27,11 @@
 |---|---|---|
 | 0 | 保存現版、重現工具、獨立測試與候選失敗證據 | 已建立；精確命令與結果以 run evidence 為準 |
 | 1 | 以最新 vernesong 為乾淨起點，先適配 DT-01、SC-07 | 已完成兩項、共享依賴與 race 回歸；完整套件失敗另列，整體 pin 未提升 |
-| 2 | 重建 SC-01／02／03 的整合點與選舉責任 | 長連線、倍率、協定／家族隔離、取消與期限保持契約 |
+| 2 | 重建 SC-01／02／03 的整合點與選舉責任 | 基礎整合已建立；跨階段冷卻與完整 timing 接線仍由階段 3 完成 |
 | 3 | 適配 SC-04／05／06；利用上游等價觀測，刪除重複實作 | UDP 冷卻、影片、DoH 靜默及 localClash 消費介面通過 |
 | 4 | root-owned 分發、完整驗證及候選採用 | 來源可追溯、適用 suite 及產品選測有證據，才更新 pin |
 
-階段 1 已在獨立候選執行，其餘列仍是後續計畫。不要先將歷史差異機械重放，再用剩下的
+階段 1、2 在獨立候選執行，階段 3、4 仍是後續計畫。不要先將歷史差異機械重放，再用剩下的
 測試修整。以最新直接上游為新乾淨基底，只重建仍必要的契約，每次縮小維護面。
 工具要求所選維護副本的全部 Patch 都成功，才可執行 suite。階段性副本的 pin、series、
 契約處置、included／pending scope 及 manifest 一起保存，不能暫時刪 Patch 冒充完整通過。
@@ -60,16 +61,47 @@
 `legacy-final/report.json`、`tool-tests.log` 及 `inbound-upstream-package.json`。
 全套件通過、Docker 互通、正式 router、CI hosted run 與其他 pending 契約都不由本輪局部結果補齊。
 
+## 第二階段結果
+
+實作範圍及介面選擇見候選 [README](../Candidates/alpha/README.md#第二階段基礎整合)，
+實際輸入由候選 lock／series／manifest 擁有。本階段沿用同一直接上游 pin，root 歷史基準未變。
+
+選舉協調、不可變 winner 身分、倍率恢復、TCP 先發競速及 UDP 預算已重新接上新版入口；
+沿用新版排名、Store 持久化與 metric/error wrappers，沒有覆蓋全部舊引擎。
+一般 TCP／UDP 的 winner 共享及規則 SmartTarget 保留，不順帶採用上游新 key 重映射；
+進行中等待鍵另分協定與地址類型，ASN 別名不延長原選舉的選定時間或閒置期限。
+
+對同版未修改 production code 的上游，獨立回歸重現 TCP／UDP 換 winner、普通 TLS 品質清理
+及 site-key 變化中斷既有 tracker，並確認實際 probe 使用 robots.txt、403 被記錄為封鎖。
+候選改用成功 leader 發佈、統一的串流保留責任及根路徑 StatusTest。
+回歸包含真正 HTTP CONNECT 的逐塊資料交換，以及高倍率恢復接新請求時原串流持續完整。
+
+SC-02／03 目前標記 `base-adapted-pending-stage-3-integration`。影片／UDP 冷卻資格、
+交付前否決／原 context 重選及其專屬錯誤分類，必須在階段 3 與 SC-04 一起接線；
+完整 first-write／first-read／close 關聯由 SC-05 擁有。本階段沒有退役這些契約。
+
+- 嚴格雙重播得到相同 tree，focused、共享套件、race 及 `with_gvisor` 共享套件全部通過。
+  維護工具 22 項測試通過，root 歷史基準仍重現原 tree。
+- 一般完整套件仍未通過，失敗套件為 `listener/inbound`，共 11 個頂層項目，包含
+  connection reset、context deadline exceeded。與第一階段保存的同 pin、未改 production code
+  上游整包對照有四個共同頂層項目，但失敗集合不同，不能把其餘差異一概歸為同一原因。
+  原始失敗未覆寫；suite 在第一個命令停止，因此完整 `with_gvisor` 未執行。
+- 本機逐塊 echo 證明受控串流跨過換線／倍率回升後仍可傳輸，不等於正式 router、真實服務
+  或長時間播放驗收。Docker 互通、CI hosted run、分發與正式環境均未執行。
+
+本輪原始證據位於 root `.runtime/stage-2/`：`upstream-control.json`／log、
+`candidate-001/report.json`、`candidate-001/tests-*/report.json`／log、
+`legacy-compatibility/report.json`、`tool-tests.log` 及彙整 `summary.json`。
+所有 suite 報告包含 pin、manifest、tree、scope、toolchain 與原始命令；局部通過不提升 root pin。
+
 ## 已知需要決策或適配的地方
 
-- 上游 `adoptUnwrapWinner()` 仍會 `closeSameConnection(..., false)`；
-  `recordSiteKey()` 亦有既有連線關閉路徑。SC-01 審查不能只刪成功路徑的一個呼叫。
+- 上游 `adoptUnwrapWinner()` 及 `recordSiteKey()` 的連線關閉已由候選處理；
+  後續同步仍需檢查上游新增的清理路徑，普通 TLS 保留責任不能只存在成功路徑。
 - 新版 target、Store、cache 及 LightGBM 已重構。不要覆蓋整份 `smart.go`；把必要 hook
   縮到成功勝者發佈、候選資格、錯誤分類、觀測／關閉責任的位置。
-- 上游協定 scoped winner 與本 fork 的進行中選舉隔離不等價。winner 快取是否擴大協定
-  隔離要明確決定，不能順便改掉地址家族等待鍵、ASN 別名或續期身分。
-- 上游 response probe 對 403、地區及出口狀態的決策，可能改變 SC-03。可以使用出口
-  地區／ASN 作診斷，但是否自動封鎖須先核對具體語意，不直接跟隨新預設。
+- 候選保留一般 winner 的原 TCP／UDP 共用範圍與 ASN 別名，等待鍵另外隔離協定／地址類型。
+  上游新 SmartTarget 重映射與自動地區封鎖未採用；未來要改策略須提出行為差異及證據。
 - 中途讀寫 error callback 與丟包增量視窗值得借用；保留取消／期限分類及 relay 快路徑。
 - 最新直接上游已有 DoH 撥號 timeout 修正；本 fork 的 `dialHTTPS`／備援 client 會覆寫
   transport hook，需證明主／備援的 deadline 與取消仍一致。先補 SC-06 可重跑的契約測試。

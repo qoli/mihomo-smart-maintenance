@@ -6,9 +6,9 @@
       "tunnel/statistic",
       "common/callback"
     ],
-    "known_limit": "長連線外部 oracle 待新候選驗收；focused 測試不是完整串流驗收。",
+    "known_limit": "本機實際 HTTP CONNECT、tracker 與逐塊 echo 驗證換 winner、key、品質及倍率回升時保留串流；正式 router／真實長時間串流仍待產品驗收。UDP 成功路徑用受控 association，未等同 UDP 封包外部驗收。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "not-migrated"
+    "candidate_disposition": "adapted"
   },
   "SC-02": {
     "behavior": "成功選舉、快取身分、協定及地址家族隔離",
@@ -17,9 +17,9 @@
       "component/smart",
       "constant/metadata.go"
     ],
-    "known_limit": "winner 快取範圍與進行中選舉範圍分開審查。",
+    "known_limit": "一般 winner 共用 TCP／UDP；影片 winner 分協定；等待鍵另分協定／IPv4／IPv6／domain。保留原 SmartTarget 與非 CDN ASN 別名，不採用 upstream 的 key 重映射。SC-04 的冷卻／交付前重選未納入本階段。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "not-migrated"
+    "candidate_disposition": "base-adapted-pending-stage-3-integration"
   },
   "SC-03": {
     "behavior": "區分真實傳輸失敗、取消、期限與端點政策",
@@ -28,9 +28,9 @@
       "component/smart",
       "common/callback"
     ],
-    "known_limit": "403/405 可達性不可被新版 response probe 默默改成封鎖。",
+    "known_limit": "只有真實撥號傳輸錯誤記為節點失敗；實際探測入口保留根路徑 403／405 可達語意。冷卻錯誤及完整 timing 待 SC-04／05 接線。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "not-migrated"
+    "candidate_disposition": "base-adapted-pending-stage-3-integration"
   },
   "SC-04": {
     "behavior": "一般 TLS 保留、影片劣化與 UDP 專屬否決",

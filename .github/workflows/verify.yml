@@ -62,6 +62,7 @@ jobs:
       - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite focused
       - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite shared
       - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite race
+      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite shared-gvisor
       - uses: actions/upload-artifact@v4
         if: always()
         with:

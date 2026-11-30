@@ -24,5 +24,65 @@
       "component/updater/update_lgbm.go"
     ],
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0007-coordinate-successful-elections.patch": {
+    "origin_commit": "5f29934a07ff4589fc9d821dd6699d137e30bd6e",
+    "origin_commits": [
+      "efe02b912675b426d31e80967f8d03be09acc03c",
+      "5f29934a07ff4589fc9d821dd6699d137e30bd6e",
+      "003382c9882a5babd176bb6b36981f7c13a931ce",
+      "70dcb22d14d614442d20815515c5b47f6eff3593",
+      "2aa4c057fe8527e2d3554ae1abf40ff5b112e76c",
+      "a1c312edc5896b944a85bb30ccf684177bb1ba70",
+      "739ecb57e023d994d57c2b7b6840687800c8e81a"
+    ],
+    "purpose": "成功撥號才發佈 winner；保留倍率層、快取身分、協定／地址家族等待鍵、UDP 能力／時間分配與取消分類。",
+    "contracts": [
+      "SC-01",
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "無此 Patch 的直接上游仍通過成功選舉、late follower、ASN 閒置期限、倍率回升、地址家族、UDP 預算與撥號分類測試。",
+    "status": "adapted",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "component/smart/cache.go",
+      "component/smart/exit.go"
+    ],
+    "pending_integration": "SC-04 的 UDP／影片冷卻資格及交付前重選留待第三階段；沒有刪除或退役該需求。"
+  },
+  "0008-retain-active-streams.patch": {
+    "origin_commit": "efe02b912675b426d31e80967f8d03be09acc03c",
+    "purpose": "站點 key 變化不關閉串流；普通 TLS 的品質處置只影響新請求，明確手動封鎖仍可關閉。",
+    "contracts": [
+      "SC-01"
+    ],
+    "retire_when": "上游在換出口、key 變化、品質及倍率回升後均保留既有串流，外部資料交換回歸仍通過。",
+    "status": "adapted",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "tunnel/statistic"
+    ]
+  },
+  "0009-preserve-root-probe-policy.patch": {
+    "origin_commit": "5f29934a07ff4589fc9d821dd6699d137e30bd6e",
+    "purpose": "維持 host 根路徑的 StatusTest；無 transport error 的 403／405 算可達，不採用 robots.txt／回應內容的地區封鎖。",
+    "contracts": [
+      "SC-03"
+    ],
+    "retire_when": "直接上游的實際 Smart 探測入口通過相同路徑、403／405、503 及取消契約；只改分類函式不足以退役。",
+    "status": "adapted",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/adapter.go",
+      "component/smart/response.go",
+      "component/smart/exit.go"
+    ]
   }
 }
