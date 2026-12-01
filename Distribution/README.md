@@ -1,6 +1,9 @@
 # 分發責任
 
-狀態：發布流程已實作，本機驗證；完整 hosted 矩陣與公開發布尚未執行，產品驗收維持 Partial。
+狀態：[完整手動 CI](https://github.com/qoli/mihomo-smart-maintenance/actions/runs/46701689330)
+已通過並[公開發布](https://github.com/qoli/mihomo-smart-maintenance/releases/tag/smart-0b8cbaa9f773)：
+90 組建置、134 份資產與四架構 GHCR；固定 image tag 與 `alpha` 已核對可匿名拉取且 digest 相同。
+產品驗收維持 Partial，分發成功不提升其結果。
 `plan.json` 選擇 root 這個唯一活躍來源；來源 pin 已採用，不代表完整分發或產品驗收已通過。
 
 ## 輸入與產物
@@ -72,9 +75,17 @@ python3 Scripts/distribute.py assemble --report .runtime/host-001/report.json --
 產物上傳只選 binary archives／packages、reports、文字 logs、校驗與來源資產；不打包 SDK 工作目錄、
 replay index、物件快取或測試環境中的訂閱、配置及 cache.db。
 
-本機完成實作不等於已執行 hosted run 或公開發布。現有公開入口及 localClash 預設來源仍由原專案擁有。
-本流程發布固定 tag 的新版本；來源、產品驗收及正式路由器安裝仍各自記錄，
+hosted run 與公開 Release 是本次完整分發的證據；首次 Go 1.20 相容失敗及修正見
+[遷移紀錄](../Docs/MIGRATION.md)。`Upstream.lock.json` 的 scope／adoption 保留來源採用時的決定，
+分發結果由確切 run、Release 與 catalog 擁有。本流程發布固定 tag 的新版本；
+來源、產品驗收及正式路由器安裝仍各自記錄，
 `complete-artifact-set` 不會將產品 PARTIAL 改為 PASS。發布說明帶出 lock 記錄的產品驗收狀態。
+
+localClash 的 Smart 下載介面使用本倉庫的公開 Release 清單（包含 Alpha），選定版本後
+從同一份 `catalog.json` 取得平台 archive、核心版本及 SHA。預設 x86_64 使用 `amd64-v1`，
+MIPS 使用 softfloat；驗證 catalog、archive 與解壓後核心後才取代 managed binary。
+固定重現可使用 `core download --flavor smart --target router --version <release-tag>`。
+localClash Core 發版與正式路由器部署由產品專案處理。
 
 ## 手動發布
 

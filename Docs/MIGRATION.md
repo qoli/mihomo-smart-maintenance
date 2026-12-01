@@ -1,6 +1,6 @@
 # 從歷史 fork 遷移至 Patch 維護
 
-狀態：Partial（來源已採用，完整分發與產品驗收分別待完成）。第一至第三階段的來源適配
+狀態：Partial（來源已採用，完整分發已公開發布，產品驗收仍有待完成項目）。第一至第三階段的來源適配
 涵蓋 DT-01 與 SC-01 至 SC-07，現已由獨立候選移至 root，成為唯一活躍來源。
 冷卻、timing、同筆 DoH 備援及 localClash 消費介面已有本機契約。
 原候選 0007 已按原始目的拆成七份，重組後的 production／測試 tree 不變，詳見
@@ -8,7 +8,7 @@
 其後已依 [M02 決定](PATCH_INTENT_SOURCES.md#m02) 將一般 key／ASN 判定接回上游，
 0013 僅保留影片薄整合，來源／測試 tree 隨這項明確政策變更更新。
 第四階段已開始：根目錄建置／封裝、完整 Linux 套件與獨立 iStoreOS 驗收已有結果，
-完整矩陣與產品 UDP 驗收缺口仍待處理；它們不再被當作來源 pin 提升的前置依賴。
+完整矩陣及發布已由獨立手動 CI 完成，產品 UDP 驗收缺口仍待處理；它不再被當作來源 pin 提升的前置依賴。
 macOS 已在乾淨上游重現的入站併發失敗列為上游／環境基線，不單獨作為本輪 Patch 採用阻擋。
 本輪一般 key／ASN 的驗證及完整入站套件對照，見 [0013 採用記錄](PATCH_REVIEW.md#a13-upstream-review)。
 
@@ -228,8 +228,13 @@ CI-01 的首輪 [手動發布](https://github.com/qoli/mihomo-smart-maintenance/
 `common/contextutils.AfterFunc`，保留新版標準函式及 Go 1.20 實作；新增握手取消、
 GotConn 後串流及非阻塞釋放契約。嚴格雙重播、固定 Go 1.20 的 DoH 測試與 Linux／Windows
 編譯、固定新版 SDK 的 focused／race 及基本建置均已通過，原始失敗與修正證據分別保留在
-`.runtime/ci-release-001/`、`.runtime/ci-go120-fix-001/`。完整矩陣與發布需用新來源身分重跑，
-不能混用首輪成功的 78 組產物。產品 UDP 與其他產品缺口各自保留 pending／PARTIAL，
+`.runtime/ci-release-001/`、`.runtime/ci-go120-fix-001/`。修正後的
+[新 run](https://github.com/qoli/mihomo-smart-maintenance/actions/runs/46701689330)
+以新來源身分重跑並通過全部 90 組建置、source、assemble、四架構容器與 publish，
+[Release](https://github.com/qoli/mihomo-smart-maintenance/releases/tag/smart-0b8cbaa9f773)
+公開 134 份資產；未混用首輪成功的 78 組產物。固定 GHCR tag 與 `alpha` 已核對匿名可讀、
+四個平台及相同 digest。新 run 與公開資產證據保留在 `.runtime/ci-release-002/`。
+產品 UDP 與其他產品缺口各自保留 pending／PARTIAL，
 原 run 記錄當時狀態，不改寫歷史結果。
 macOS 已對照的併發失敗按上游／環境基線追蹤；先前將其籠統混列為採用阻擋的摘要由此修正。
 重新分類及原始對照的 hashes 見 `.runtime/stage-4/macos-baseline-review-001/report.json`；
@@ -267,7 +272,7 @@ plan 的 source profile 改為 root，移除候選可執行輸入及重複 profi
 - `videoDegradations`／`udpNoResponses` 分離已經過實際 producer → localClash consumer 契約；
   影片實播與正式池重建仍不是本機 JSON／封包測試的覆蓋範圍。
 - 根目錄的新分發入口已保留原矩陣與封裝政策，並補齊純手動的完整 Release／GHCR 流程。
-  CI-01 的完整 hosted 執行及公開發布仍 pending；本機流程檢查不能當成 90 組建置或產品驗收通過。
+  CI-01 的完整 hosted 執行及公開發布已由獨立新 run 驗證；產品驗收維持其實測範圍與 PARTIAL。
 
 ## 建議保留的長期規則
 

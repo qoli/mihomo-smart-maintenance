@@ -3,7 +3,8 @@
 面向 `vernesong/mihomo` 的 `Alpha`，以固定上游 SHA、可重播 Patch 與獨立契約測試
 維護 Smart。root 是唯一活躍來源，已採用本輪核對的直接上游 HEAD 與適配後 Patch。
 來源更新依 Patch 契約與差分回歸判定；已證明在 Patch 責任外的問題獨立追蹤。
-[建置／封裝](Distribution/README.md)由本目錄擁有，完整矩陣與產品驗收仍各有待完成項目。
+[建置／封裝](Distribution/README.md)由本目錄擁有，完整矩陣與公開發布已通過手動 CI，
+產品驗收仍有獨立待完成項目。
 
 維護工具需要 Python 3.10+、Git；分發需要 Python 3.12+，並使用已鎖定的工具鏈。
 
