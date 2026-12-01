@@ -353,6 +353,11 @@ socket、主／備援各自複製 DNS request，是本次移植缺陷修正，�
 逐項要求或宣稱直接上游已有同樣缺陷。退出依 H05 的實際查詢、並行與資源生命週期證據；
 本機五十候選與正式出口／HTTP/3 wire／router 驗收分開。
 
+Go 1.20 發布目標也必須保留相同握手歸屬；不能依賴 Go 1.21 才加入的
+`context.AfterFunc`。改用直接上游已有的 `common/contextutils.AfterFunc`，沿用其 Go 1.20
+相容實作及新版標準函式，保留成功 stop 後的連線及不等待關閉回呼的語意。
+這是分發相容適配，並非新的備援政策或原始任務要求。
+
 ## Aether 參考如何落在此處
 
 唯讀參考為本機 SyncnextHybrid `34c78345ee8c2824e035292af3cd939b922fa4be` 的

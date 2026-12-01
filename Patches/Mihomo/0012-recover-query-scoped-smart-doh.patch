@@ -142,10 +142,10 @@ index b56d8ffd..05383e60 100644
  	}
 diff --git a/dns/doh_smart.go b/dns/doh_smart.go
 new file mode 100644
-index 00000000..1f864820
+index 00000000..0d027f73
 --- /dev/null
 +++ b/dns/doh_smart.go
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,274 @@
 +package dns
 +
 +import (
@@ -158,6 +158,7 @@ index 00000000..1f864820
 +	"time"
 +
 +	"github.com/metacubex/mihomo/common/atomic"
++	"github.com/metacubex/mihomo/common/contextutils"
 +	"github.com/metacubex/mihomo/log"
 +	"github.com/metacubex/mihomo/tunnel"
 +	"github.com/metacubex/mihomo/tunnel/statistic"
@@ -185,7 +186,7 @@ index 00000000..1f864820
 +// ownership only until GotConn: after that HTTP manages each stream, and an
 +// HTTP/2 connection may already carry other queries.
 +func (p *doHProgress) guardHandshake(conn net.Conn) {
-+	stop := context.AfterFunc(p.ctx, func() {
++	stop := contextutils.AfterFunc(p.ctx, func() {
 +		if tracker, ok := conn.(statistic.Tracker); ok {
 +			_ = statistic.CloseCanceled(tracker)
 +		} else {

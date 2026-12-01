@@ -222,8 +222,15 @@ rule mode、未固定 Smart 及正式 runtime／DNS 接管均已恢復。
 產品證據位於 localClash `.runtime/istoreos-acceptance/20261201-smart-maintenance-stage4/` 的
 `report.md`／`report.json` 及逐場景 logs，測試 VM／workspace 保留供診斷。
 
-CI-01 的手動 Release／四架構 GHCR 流程已實作，完整 hosted 矩陣與公開發布尚未執行；
-產品 UDP 與其他產品缺口各自保留 pending／PARTIAL。原 run 記錄當時狀態，不改寫歷史結果。
+CI-01 的首輪 [手動發布](https://github.com/qoli/mihomo-smart-maintenance/actions/runs/46694736566)
+完成 gate／source 與 78 組建置，12 組 Go 1.20 目標皆在 Patch 0012 的
+`context.AfterFunc` 呼叫編譯失敗，因此未 assemble 或發布。相容修正改用直接上游既有
+`common/contextutils.AfterFunc`，保留新版標準函式及 Go 1.20 實作；新增握手取消、
+GotConn 後串流及非阻塞釋放契約。嚴格雙重播、固定 Go 1.20 的 DoH 測試與 Linux／Windows
+編譯、固定新版 SDK 的 focused／race 及基本建置均已通過，原始失敗與修正證據分別保留在
+`.runtime/ci-release-001/`、`.runtime/ci-go120-fix-001/`。完整矩陣與發布需用新來源身分重跑，
+不能混用首輪成功的 78 組產物。產品 UDP 與其他產品缺口各自保留 pending／PARTIAL，
+原 run 記錄當時狀態，不改寫歷史結果。
 macOS 已對照的併發失敗按上游／環境基線追蹤；先前將其籠統混列為採用阻擋的摘要由此修正。
 重新分類及原始對照的 hashes 見 `.runtime/stage-4/macos-baseline-review-001/report.json`；
 舊 run 的失敗與摘要保持原樣，不覆寫成成功。

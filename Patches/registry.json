@@ -337,9 +337,10 @@
       "tunnel/dns_smart.go",
       "dns/doh.go",
       "dns/doh_smart.go",
+      "common/contextutils",
       "adapter/outboundgroup/smart.go",
       "tunnel/statistic/tracker.go"
     ],
-    "adaptation_evidence": "首次移植對照可取得備援 DNS，但原 TLS socket 超過查詢預算；握手租用只維持到 GotConn，取消時標記為 query cancellation，不寫節點失敗／假成功統計。race 首輪發現逾時還原 DNS ID 與背景 Pack 共用訊息；主／備援在啟動前各自複製 request。"
+    "adaptation_evidence": "首次移植對照可取得備援 DNS，但原 TLS socket 超過查詢預算；握手租用只維持到 GotConn，取消時標記為 query cancellation，不寫節點失敗／假成功統計。race 首輪發現逾時還原 DNS ID 與背景 Pack 共用訊息；主／備援在啟動前各自複製 request。首次 hosted 矩陣發現 context.AfterFunc 不存在於固定 Go 1.20 SDK；改用直接上游已有的 common/contextutils.AfterFunc，沿用其 Go 1.20 相容實作與新版標準函式；握手契約保留取消釋放、GotConn 後串流及 stop 不等待 Close。"
   }
 }
