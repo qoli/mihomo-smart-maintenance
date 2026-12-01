@@ -1,8 +1,17 @@
-name: Prepare pinned Smart distribution
+name: Release pinned Smart
 
 on:
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: 'New immutable release tag; blank uses smart-<maintenance commit>'
+        required: false
+        type: string
+      prerelease:
+        description: 'Publish an Alpha prerelease and the GHCR alpha channel'
+        required: true
+        default: true
+        type: boolean
       package_version:
         description: 'Optional semver for native packages; blank uses the deterministic candidate version'
         required: false
@@ -10,6 +19,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: smart-release
+  cancel-in-progress: false
 
 env:
   GOTOOLCHAIN: local
@@ -23,12 +36,21 @@ jobs:
       matrix: ${{ steps.matrix.outputs.value }}
       profile: ${{ steps.matrix.outputs.profile }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
       - run: python3 -m unittest discover -s Tests -p 'test_*.py' -v
       - run: python3 Scripts/distribute.py verify
+      - name: Plan the exact dispatched release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMART_RELEASE_TAG: ${{ inputs.release_tag }}
+          SMART_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          python3 Scripts/release.py plan --repository "$GITHUB_REPOSITORY" --tag "$SMART_RELEASE_TAG" --prerelease "$SMART_PRERELEASE" --output .runtime/release-plan.json
       - id: matrix
         run: |
           mkdir -p .runtime
@@ -62,12 +84,13 @@ jobs:
       - name: Real localClash consumer
         if: ${{ !cancelled() && steps.replay.outcome == 'success' }}
         run: python3 Scripts/maintain.py --root "$SMART_PROFILE" test --workspace .runtime/gate --suite consumer
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: distribution-gate
           include-hidden-files: true
           path: |
+            .runtime/release-plan.json
             .runtime/gate/report.json
             .runtime/gate/tests-*/report.json
             .runtime/gate/tests-*/*.log
@@ -86,8 +109,10 @@ jobs:
       SMART_PROFILE: ${{ needs.gate.outputs.profile }}
       SMART_PACKAGE_VERSION: ${{ inputs.package_version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
       - name: Package inspection and cross execution tools
@@ -99,7 +124,7 @@ jobs:
           smart_package_args=()
           if [ -n "$SMART_PACKAGE_VERSION" ]; then smart_package_args+=(--package-version "$SMART_PACKAGE_VERSION"); fi
           python3 Scripts/distribute.py build --workspace .runtime/replay --target "$SMART_TARGET" --output .runtime/build "${smart_package_args[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: target-${{ matrix.id }}
@@ -121,14 +146,16 @@ jobs:
     env:
       SMART_PROFILE: ${{ needs.gate.outputs.profile }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
       - run: python3 Scripts/maintain.py --root "$SMART_PROFILE" fetch
       - run: python3 Scripts/maintain.py --root "$SMART_PROFILE" replay --output .runtime/replay
       - run: python3 Scripts/distribute.py source --workspace .runtime/replay --output .runtime/source
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: corresponding-source
@@ -146,15 +173,17 @@ jobs:
     needs: [gate, build, source]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: target-*
           path: .runtime/reports
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: corresponding-source
           path: .runtime/reports/source
@@ -169,9 +198,88 @@ jobs:
               args += ['--report', str(report)]
           subprocess.run(args, check=True)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: complete-smart-distribution
           include-hidden-files: true
           path: .runtime/distribution/
+          if-no-files-found: error
+
+  container:
+    needs: [gate, assemble]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: complete-smart-distribution
+          path: .runtime/distribution
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build and verify all four original image platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 Scripts/containers.py --distribution .runtime/distribution --maintenance-commit "$GITHUB_SHA" --output .runtime/container
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: smart-container
+          include-hidden-files: true
+          path: |
+            .runtime/container/report.json
+            .runtime/container/command-*.log
+            .runtime/container/buildx.json
+            .runtime/container/image.oci.tar
+            .runtime/container/container-inputs.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [gate, assemble, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Install the OCI registry client
+        run: sudo apt-get update && sudo apt-get install -y skopeo
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: distribution-gate
+          path: .runtime/gate-evidence
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: complete-smart-distribution
+          path: .runtime/distribution
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: smart-container
+          path: .runtime/container
+      - name: Verify and flatten the complete release assets
+        run: python3 Scripts/release.py bundle --distribution .runtime/distribution --container .runtime/container --plan .runtime/gate-evidence/release-plan.json --output .runtime/release
+      - name: Publish immutable release and verified image channels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 Scripts/release.py publish --bundle .runtime/release --container .runtime/container --output ".runtime/publication-$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: smart-publication-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: |
+            .runtime/publication-*/report.json
+            .runtime/publication-*/command-*.log
+            .runtime/release/notes.md
+            .runtime/release/assets/release.json
+            .runtime/release/assets/checksums.txt
           if-no-files-found: error

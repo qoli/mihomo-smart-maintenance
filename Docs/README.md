@@ -4,7 +4,7 @@
 |---|---|---|
 | [MAINTENANCE.md](MAINTENANCE.md) | Active | 現有工具、上游 pin、Patch 生命週期與驗證責任 |
 | [MIGRATION.md](MIGRATION.md) | Partial（來源已採用） | root 單一來源已提升；第四階段完整矩陣與產品驗收待完成；macOS 基線及 UDP 共通路徑歸因另列 |
-| [Distribution/README.md](../Distribution/README.md) | Partial | 根目錄建置／封裝、鎖定工具鏈、來源與校驗，以及 hosted／rolling 尚未完成的邊界 |
+| [Distribution/README.md](../Distribution/README.md) | Active（流程實作；hosted 驗證待執行） | 手動 CI、原 Alpha 完整資產、GitHub Release／四架構 GHCR、來源與校驗、失敗恢復 |
 | [PATCH_REVIEW.md](PATCH_REVIEW.md) | Active（審查與採用記錄） | 拆分前評分快照、現行責任對照與 0013 上游一般政策的決定及驗證範圍 |
 | [PATCH_INTENTS.md](PATCH_INTENTS.md) | Active（意圖索引） | 14 份歷史與現行 14 份 Patch 的原始目的、行為與退出條件 |
 | [PATCH_INTENT_SOURCES.md](PATCH_INTENT_SOURCES.md) | Active（來源登記；逐項限制） | 原始任務、使用者要求及後續修正、接受設計、rollout／提交證據與覆蓋缺口 |

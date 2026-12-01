@@ -7,6 +7,10 @@
 
 維護工具需要 Python 3.10+、Git；分發需要 Python 3.12+，並使用已鎖定的工具鏈。
 
+GitHub CI 全部手動啟動。提交並推送後，可從 Actions 的 **Release pinned Smart** 執行完整
+建置及 GitHub Release／四架構 GHCR 發布；參數、資產與失敗恢復見
+[手動發布](Distribution/README.md#手動發布)。
+
 ```sh
 python3 Scripts/maintain.py verify
 python3 Scripts/maintain.py fetch

@@ -53,7 +53,11 @@ def policy():
 def recipe():
     names = ["Distribution/plan.json", "Distribution/tools.lock.json",
              "Distribution/legacy-build.yml", "Scripts/distribute.py", "Scripts/maintain.py",
-             "Distribution/ca/cacert.pem", "Distribution/ca/source.json"]
+             "Distribution/ca/cacert.pem", "Distribution/ca/source.json",
+             "Distribution/container.lock.json", "Distribution/Dockerfile",
+             "Scripts/containers.py", "Scripts/release.py",
+             ".github/workflows/distribution.yml", ".github/workflows/verify.yml",
+             ".github/workflows/upstream-check.yml"]
     files = {name: sha(ROOT / name) for name in names}
     return {"files": files, "sha256": hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()}
 
@@ -629,16 +633,107 @@ def assemble(reports, output, complete=False):
     for path, row in rows:
         name = row.get("target", {}).get("id", "source")
         shutil.copyfile(path, evidence / (name + ".json"))
+    cores = {}
+    for _, row in rows:
+        if row["status"] == "packaged":
+            spec = row["target"]
+            name = f"mihomo-{spec['goos']}-{spec['output']}-{row['version']}." + ("zip" if spec["goos"] == "windows" else "gz")
+            archive = next(a for a in row["assets"] if a["file"] == name)
+            cores[spec["id"]] = {"archive": archive, "binary": row["binary"],
+                                 "version": row["version"], "target": spec}
     catalog = {"schema_version": 1, "status": "complete-artifact-set" if complete else "selected-artifacts",
                "identity": identity, "recipe": fingerprint, "build_source_tree": build_tree, "targets": sorted(targets),
                "missing_targets": sorted(required - set(targets)), "product_acceptance": "separate-evidence-required",
-               "assets": [files[name][1] for name in sorted(files)]}
+               "assets": [files[name][1] for name in sorted(files)], "cores": cores}
     version_file = output / "version.txt"
     version_file.write_text(f"smart-u{identity['upstream_commit'][:12]}-p{identity['manifest_sha256'][:12]}\n")
     m.write_json(output / "catalog.json", catalog)
     checksum_paths = [output / name for name in files] + [output / "catalog.json", version_file] + list(evidence.iterdir())
     (output / "checksums.txt").write_text("".join(f"{sha(p)}  {p.relative_to(output)}\n" for p in sorted(checksum_paths)))
     return {"catalog": str(output / "catalog.json"), "status": catalog["status"], "targets": len(targets)}
+
+
+def verify_catalog(directory, require_complete=True):
+    """Verify a transported complete set against the current recipe, not a label."""
+    directory = directory.resolve()
+    catalog = m.read_json(directory / "catalog.json")
+    plan, _ = policy()
+    profile = selected_profile(plan)
+    lock, _, _, _ = m.verify(profile)
+    identity = catalog["identity"]
+    supplied = set(catalog["targets"])
+    required = {r["id"] for r in plan["targets"]}
+    if (not supplied or not supplied.issubset(required)
+            or set(catalog["missing_targets"]) != required - supplied
+            or catalog["status"] != ("complete-artifact-set" if supplied == required else "selected-artifacts")
+            or (require_complete and supplied != required)
+            or catalog["recipe"] != recipe()
+            or identity["profile"] != str(profile.relative_to(ROOT))
+            or identity["upstream_commit"] != lock["upstream"]["commit"]
+            or identity["manifest_sha256"] != sha(profile / "Patches/manifest.sha256")
+            or identity["source_tree"] != lock["reproduction"]["expected_tree"]):
+        raise Error("complete distribution has stale or incomplete source/recipe identity")
+    listed = {}
+    for line in (directory / "checksums.txt").read_text().splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        if not match:
+            raise Error("invalid distribution checksum line")
+        digest, name = match.groups()
+        if name in listed or name == "checksums.txt":
+            raise Error("duplicate or self-referencing distribution checksum")
+        path = m.relative_file(directory, name)
+        if sha(path) != digest:
+            raise Error(f"distribution checksum mismatch: {name}")
+        listed[name] = digest
+    actual = {str(p.relative_to(directory)) for p in directory.rglob("*") if p.is_file()}
+    if set(listed) != actual - {"checksums.txt"}:
+        raise Error("distribution contains unlisted or missing files")
+    version = f"smart-u{identity['upstream_commit'][:12]}-p{identity['manifest_sha256'][:12]}"
+    if (directory / "version.txt").read_text().strip() != version:
+        raise Error("distribution version does not match its source")
+    expected_assets = {"source.tar.gz", "vendor.tar.gz", "toolchain.tar.gz"}
+    asset_index = {a["file"]: a for a in catalog["assets"]}
+    if set(catalog["cores"]) != supplied:
+        raise Error("catalog core index differs from its supplied targets")
+    for spec in (r for r in plan["targets"] if r["id"] in supplied):
+        stem = f"mihomo-{spec['goos']}-{spec['output']}-{version}"
+        expected = {stem + (".zip" if spec["goos"] == "windows" else ".gz")}
+        expected.update(stem + "." + ("pkg.tar.zst" if key == "pacman" else fmt)
+                        for key, fmt in plan["package_formats"].items() if spec.get(key))
+        expected_assets.update(expected)
+        row = m.read_json(directory / "provenance" / (spec["id"] + ".json"))
+        core = catalog["cores"][spec["id"]]
+        archive_name = stem + (".zip" if spec["goos"] == "windows" else ".gz")
+        if (row["status"] != "packaged" or row["identity"] != identity
+                or row["recipe"] != catalog["recipe"] or row["target"] != spec
+                or row["build_source_tree"] != catalog["build_source_tree"]
+                or row["version"] != version or core["target"] != spec
+                or core["version"] != version or core["binary"] != row["binary"]
+                or not re.fullmatch(r"[0-9a-f]{64}", row["binary"]["sha256"])
+                or {a["file"] for a in row["assets"]} != expected
+                or core["archive"]["file"] != archive_name
+                or core["archive"] != asset_index[archive_name]
+                or any(a != asset_index[a["file"]] for a in row["assets"])):
+            raise Error(f"target provenance mismatch: {spec['id']}")
+        if spec.get("upx") and row["execution_gate"] != "upx-test-and-before-after-version-and-smart-config-test":
+            raise Error("UPX target has no executable gate")
+        if spec.get("test") and row["test_gate"] != "full-native-and-with-gvisor-no-skip-flags":
+            raise Error("test target has no full-suite gate")
+    source = m.read_json(directory / "provenance/source.json")
+    if (source["status"] != "bundled" or source["identity"] != identity
+            or source["recipe"] != catalog["recipe"]
+            or source["build_source_tree"] != catalog["build_source_tree"]
+            or {a["file"] for a in source["assets"]} != {"source.tar.gz", "vendor.tar.gz", "toolchain.tar.gz"}
+            or any(a != asset_index[a["file"]] for a in source["assets"])):
+        raise Error("corresponding source provenance mismatch")
+    assets = catalog["assets"]
+    if {a["file"] for a in assets} != expected_assets or len(assets) != len(expected_assets):
+        raise Error("complete distribution is missing required payload formats")
+    for asset in assets:
+        path = m.relative_file(directory, asset["file"])
+        if listed[asset["file"]] != asset["sha256"] or path.stat().st_size != asset["bytes"]:
+            raise Error("catalog asset differs from verified distribution")
+    return catalog
 
 
 def main():

@@ -222,7 +222,8 @@ rule mode、未固定 Smart 及正式 runtime／DNS 接管均已恢復。
 產品證據位於 localClash `.runtime/istoreos-acceptance/20261201-smart-maintenance-stage4/` 的
 `report.md`／`report.json` 及逐場景 logs，測試 VM／workspace 保留供診斷。
 
-CI-01、完整 hosted 矩陣／rolling 及產品 UDP 尚未完成，各自保留 pending／PARTIAL。
+CI-01 的手動 Release／四架構 GHCR 流程已實作，完整 hosted 矩陣與公開發布尚未執行；
+產品 UDP 與其他產品缺口各自保留 pending／PARTIAL。原 run 記錄當時狀態，不改寫歷史結果。
 macOS 已對照的併發失敗按上游／環境基線追蹤；先前將其籠統混列為採用阻擋的摘要由此修正。
 重新分類及原始對照的 hashes 見 `.runtime/stage-4/macos-baseline-review-001/report.json`；
 舊 run 的失敗與摘要保持原樣，不覆寫成成功。
@@ -258,8 +259,8 @@ plan 的 source profile 改為 root，移除候選可執行輸入及重複 profi
   由專屬旗標排除節點品質統計。正式出口及 HTTP/3 wire 仍待產品選測。
 - `videoDegradations`／`udpNoResponses` 分離已經過實際 producer → localClash consumer 契約；
   影片實播與正式池重建仍不是本機 JSON／封包測試的覆蓋範圍。
-- 根目錄的新分發入口已保留原矩陣與封裝政策，但未完成 90 組實際執行與 rolling 發布；
-  CI-01 仍 pending，不能把局部資產或完整 catalog 當成產品驗收通過。
+- 根目錄的新分發入口已保留原矩陣與封裝政策，並補齊純手動的完整 Release／GHCR 流程。
+  CI-01 的完整 hosted 執行及公開發布仍 pending；本機流程檢查不能當成 90 組建置或產品驗收通過。
 
 ## 建議保留的長期規則
 

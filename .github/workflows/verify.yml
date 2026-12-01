@@ -1,17 +1,6 @@
 name: Verify pinned Smart source
 
 on:
-  pull_request:
-  push:
-    paths:
-      - 'Upstream.lock.json'
-      - 'Patches/**'
-      - 'Contracts/**'
-      - 'Tests/**'
-      - 'Scripts/**'
-      - 'Distribution/**'
-      - '.github/workflows/distribution.yml'
-      - '.github/workflows/verify.yml'
   workflow_dispatch:
 
 permissions:
@@ -27,8 +16,10 @@ jobs:
     name: Patch contracts and essential build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
       - name: Use the checksum-pinned MetaCubeX SDK
@@ -46,7 +37,7 @@ jobs:
       - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite shared-gvisor
       - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite consumer
       - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: patch-source-evidence
@@ -69,8 +60,10 @@ jobs:
       matrix:
         suite: [full-native, full-gvisor]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
       - name: Use the checksum-pinned MetaCubeX SDK
@@ -82,7 +75,7 @@ jobs:
       - run: python3 Scripts/maintain.py fetch
       - run: python3 Scripts/maintain.py replay --output .runtime/ci
       - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite ${{ matrix.suite }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: source-${{ matrix.suite }}-evidence

@@ -120,7 +120,9 @@ compare 保留完整 diff、提交列表、所有變更路徑及每份 Patch 的
 | 適配 | 只調整介面或整合位置，既有行為及失敗語意保留 |
 | 明確退役 | 功能需求確實改變，取得具體決定，不以測試刪除代替 |
 
-自動化只生成 `needs-review`，不猜測等價性、不更新 pin，也不自動開 PR／推送／發版。
+上游觀測只生成 `needs-review`，不猜測等價性、不更新 pin，也不自動開 PR／推送。
+所有 CI 都由手動啟動；`Release pinned Smart` 的 dispatch 明確執行完整建置與發布，入口及產物由
+[分發流程](../Distribution/README.md#手動發布) 擁有。
 
 ## Patch 失效及退役
 

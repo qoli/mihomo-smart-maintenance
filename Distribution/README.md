@@ -1,6 +1,6 @@
 # 分發責任
 
-狀態：Partial。此根目錄已擁有建置／封裝入口；完整矩陣與產品採用仍分別需要證據。
+狀態：發布流程已實作，本機驗證；完整 hosted 矩陣與公開發布尚未執行，產品驗收維持 Partial。
 `plan.json` 選擇 root 這個唯一活躍來源；來源 pin 已採用，不代表完整分發或產品驗收已通過。
 
 ## 輸入與產物
@@ -63,16 +63,55 @@ python3 Scripts/distribute.py assemble --report .runtime/host-001/report.json --
 
 ## CI 與發布邊界
 
+三份 workflow 都只接受 `workflow_dispatch`，push、PR 或排程不會啟動 CI。
 根目錄 `verify.yml` 使用鎖定 SDK，驗證唯一 root 的 Patch 契約與基本建置，並獨立記錄完整 suite。
-`distribution.yml` 為手動、唯讀權限的完整分發工作：先過 full／gVisor／race／consumer gates，
-再執行整個矩陣及 source bundle，最後要求完整 assemble。每個目標使用新輸出，首失敗保留。
+`distribution.yml`（Release pinned Smart）先過 full／gVisor／race／consumer gates，
+再執行整個矩陣及 source bundle、完整 assemble、四架構 OCI image，最後發布 GitHub Release 與 GHCR。
+所有 job checkout 同一個 dispatch SHA，官方 Actions 固定至已核對的 commit；發布 job 才有
+`contents: write`／`packages: write`。每個目標使用新輸出，首失敗保留。
 產物上傳只選 binary archives／packages、reports、文字 logs、校驗與來源資產；不打包 SDK 工作目錄、
 replay index、物件快取或測試環境中的訂閱、配置及 cache.db。
 
-目前只準備 GitHub Actions artifacts。未執行 hosted run、Docker image 發布、穩定版本或 rolling
-release，也未改動 `Prerelease-Alpha` 標籤。將來發布應先驗證完整 catalog／checksums 與相同
-binary 的產品證據，備妥 immutable release 及來源，再明確授權公開及更新 rolling 入口；
-不能因 `complete-artifact-set` 就移動標籤或切換 localClash 的來源。舊公開分發入口仍由舊專案擁有。
+本機完成實作不等於已執行 hosted run 或公開發布。現有公開入口及 localClash 預設來源仍由原專案擁有。
+本流程發布固定 tag 的新版本；來源、產品驗收及正式路由器安裝仍各自記錄，
+`complete-artifact-set` 不會將產品 PARTIAL 改為 PASS。發布說明帶出 lock 記錄的產品驗收狀態。
+
+## 手動發布
+
+將已驗證的變更提交並推送後，在新倉庫的 Actions 選擇 **Release pinned Smart → Run workflow**：
+
+- `release_tag`：新版本 tag；空白使用 `smart-<維護 commit 前 12 碼>`。已使用的 tag 不重綁。
+- `prerelease`：預設 true，發布 Alpha prerelease 與 GHCR `alpha`；false 發布正式 Release 與 `latest`。
+- `package_version`：可選的 native package semver；空白依已固定的來源產生。
+
+也可明確執行：
+
+```sh
+gh workflow run distribution.yml --repo qoli/mihomo-smart-maintenance -f prerelease=true
+```
+
+這個手動工作會實際發布；不另設 push/tag 自動觸發。首次 GHCR package 的可見性由 GitHub
+套件設定管理，公開下載前需核對實際可見性。
+
+原 `qoli/mihomo-Alpha` 發布的 128 個資產類型都有保留：90 組 gzip／ZIP、14 DEB、14 RPM、
+6 Pacman，以及 toolchain、vendor、version、checksums。固定來源比較清單在
+`Tests/Fixtures/alpha-release-assets.json`，格式與平台由程式驗證。
+新版本另附 patched `source.tar.gz`、含 target→archive／binary SHA 的 `catalog.json`、
+`provenance.tar.gz`、`release.json`、`container.json` 與 `container-inputs.tar.gz`。
+checksums 覆蓋所有發行資產，GitHub 上傳完成後再逐一核對遠端 digest／大小。
+
+容器保留原四個平台：`linux/386`、`linux/amd64`、`linux/arm64`、`linux/arm/v7`。
+核心分別取已校驗的 386、amd64-v1、arm64、armv7 產物，每個平台都執行核心 SHA、版本與
+隔離 Smart config-test；保留 `/mihomo` entrypoint、設定 volume、CA／tzdata／iptables。
+Alpine base index 由 `container.lock.json` 固定；三份 GeoData 在每次建置開始解析公開 Release
+digest 後校驗，實際 bytes 與來源快照保存於 `container-inputs.tar.gz`，供同一次發布重現。
+OS 套件實際版本保存在 image 的 `image-packages.txt`；不宣稱不同日期的 apk 安裝結果逐 byte 相同。
+
+發布先建立 draft，上傳並驗證全部資產，確認不可變 GHCR image digest 後公開 Release，
+最後更新 `alpha`／`latest` image channel。失敗後保留原報告與 draft，使用 Actions 的
+**Re-run failed jobs** 沿用同一組成功產物；同 bytes 的 draft 可補完缺少的上傳。
+若 Release 已公開，只允許核對完全相同的資產後補完 image channel，不改公開資產。
+不同來源／recipe／bytes 應使用新 tag。
 
 本機 Linux 驗證可使用 `test.Dockerfile`；base image digest 已固定，OS 套件安裝結果及實際
 image ID 留在本輪 evidence。此容器不是 hosted CI，也不取代 iStoreOS／實際產品驗收。
