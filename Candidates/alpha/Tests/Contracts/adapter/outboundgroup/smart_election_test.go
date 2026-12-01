@@ -211,7 +211,7 @@ func TestSmartFollowerPreservesFailureAndMissingWinner(t *testing.T) {
 	}
 }
 
-func TestSmartWinnerScopeRetainsGeneralSharingAndVideoIsolation(t *testing.T) {
+func TestSmartWinnerScopeSeparatesProtocolsAndVideo(t *testing.T) {
 	for _, video := range []bool{false, true} {
 		t.Run(fmt.Sprint(video), func(t *testing.T) {
 			m := C.Metadata{NetWork: C.TCP, SmartTarget: "rule", WildcardTarget: "*.example.com"}
@@ -221,11 +221,15 @@ func TestSmartWinnerScopeRetainsGeneralSharingAndVideoIsolation(t *testing.T) {
 			tcp, asn := smartWinnerCacheScope(&m, "64512")
 			m.NetWork = C.UDP
 			udp, udpASN := smartWinnerCacheScope(&m, "64512")
-			if video && (tcp == udp || asn != "" || udpASN != "") {
-				t.Fatalf("video scope = %q,%q / %q,%q", tcp, asn, udp, udpASN)
+			if tcp == udp || asn != "" || udpASN != "" {
+				t.Fatalf("winner scope = %q,%q / %q,%q", tcp, asn, udp, udpASN)
 			}
-			if !video && (tcp != udp || asn != "64512" || udpASN != asn) {
-				t.Fatal("general winner scope changed")
+			if video {
+				if tcp == smart.NetScopedTarget(m.SmartTarget, false) || udp == smart.NetScopedTarget(m.SmartTarget, true) {
+					t.Fatal("video scope merged with an ordinary target")
+				}
+			} else if tcp != smart.NetScopedTarget(m.SmartTarget, false) || udp != smart.NetScopedTarget(m.SmartTarget, true) {
+				t.Fatal("ordinary winner did not use the upstream network scope")
 			}
 		})
 	}

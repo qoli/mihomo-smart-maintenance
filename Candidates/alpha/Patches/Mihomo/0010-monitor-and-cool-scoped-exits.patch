@@ -1,5 +1,5 @@
 diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
-index f9db9e93..e208199d 100644
+index f9db9e93766f056027f9e7be36c7bb97656865c4..e208199d3a8ddab9d3da8780dcac4c31814b00ab 100644
 --- a/adapter/outboundgroup/smart.go
 +++ b/adapter/outboundgroup/smart.go
 @@ -103,7 +103,7 @@ type Smart struct {
@@ -384,7 +384,7 @@ index f9db9e93..e208199d 100644
  		Name:    s.Name(),
 diff --git a/adapter/outboundgroup/smart_active_monitor.go b/adapter/outboundgroup/smart_active_monitor.go
 new file mode 100644
-index 00000000..5da9700c
+index 0000000000000000000000000000000000000000..5da9700c2286da39228c84d91f476e7d57363f27
 --- /dev/null
 +++ b/adapter/outboundgroup/smart_active_monitor.go
 @@ -0,0 +1,461 @@
@@ -850,7 +850,7 @@ index 00000000..5da9700c
 +	return fmt.Sprintf("%s duration=%s upload=%d download=%d observation=%d", s.reason, s.duration, s.uploadBytes, s.downloadBytes, s.observation)
 +}
 diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
-index 1dac2051..649bf81e 100644
+index 900e7f484c1a5b5c9317abc90b159fa6cb0a5c56..8f712888c8a56bd88aaebaf480ea26086efbc59e 100644
 --- a/adapter/outboundgroup/smart_choice.go
 +++ b/adapter/outboundgroup/smart_choice.go
 @@ -32,6 +32,15 @@ func smartWinnerCacheScope(metadata *C.Metadata, asnNumber string) (string, stri
@@ -914,7 +914,7 @@ index 1dac2051..649bf81e 100644
  	case e.blockedNodes[proxy.Name()]:
  		return "blocked"
  	case e.smart.exitWatch.Defer(e.metadata.WildcardTarget, proxy.Name(), e.now, smart.ProbeTimeout):
-@@ -211,7 +237,7 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+@@ -230,7 +256,7 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
  		key: smartSelectionFlightKey(s.configName, s.Name(), cacheTarget, metadata), cacheTarget: cacheTarget, cacheASN: cacheASN,
  	}
  
@@ -924,7 +924,7 @@ index 1dac2051..649bf81e 100644
  			state.fixed = true
  			return []C.Proxy{proxy}, asnNumber, state
 diff --git a/adapter/outboundgroup/smart_dial.go b/adapter/outboundgroup/smart_dial.go
-index 50f5a8ab..f1714114 100644
+index 50f5a8ab6b1132c71d8175ea4abf6024bc5692ab..f171411409437d899888d341ec5913cebbd5bd59 100644
 --- a/adapter/outboundgroup/smart_dial.go
 +++ b/adapter/outboundgroup/smart_dial.go
 @@ -46,6 +46,7 @@ type dialResult struct {
@@ -945,7 +945,7 @@ index 50f5a8ab..f1714114 100644
  		return "request-error"
  	default:
 diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
-index bb52e73b..c8092a2b 100644
+index bb52e73b555065e9feb2ea34c7c57d919e5e1109..c8092a2bcde134456c5c584f6cf11129cd38283d 100644
 --- a/adapter/outboundgroup/smart_selection.go
 +++ b/adapter/outboundgroup/smart_selection.go
 @@ -13,6 +13,15 @@ import (
@@ -966,7 +966,7 @@ index bb52e73b..c8092a2b 100644
  	strictHealth  bool
 diff --git a/adapter/outboundgroup/smart_udp_no_response.go b/adapter/outboundgroup/smart_udp_no_response.go
 new file mode 100644
-index 00000000..8597a6ce
+index 0000000000000000000000000000000000000000..8597a6ce10755ee3d7ea6da26b18762a4e96b629
 --- /dev/null
 +++ b/adapter/outboundgroup/smart_udp_no_response.go
 @@ -0,0 +1,78 @@
@@ -1049,7 +1049,7 @@ index 00000000..8597a6ce
 +	return entries
 +}
 diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
-index 3172210d..54e989a9 100644
+index 3172210dbeefbe5cd52813de2c9d5c461050969b..54e989a935245c4123ab3e60c7e8ede8c31af45d 100644
 --- a/tunnel/statistic/tracker.go
 +++ b/tunnel/statistic/tracker.go
 @@ -47,9 +47,19 @@ type TrackerInfo struct {

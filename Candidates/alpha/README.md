@@ -57,18 +57,19 @@ SC-07 的失敗對照只先抽出可注入 ticks 的測試入口，保留上游�
 
 - 成功 leader 才發佈 winner。背景排名只產生候選；follower 使用合格舊 winner 或等待，
   leader 錯誤、等待取消及已移出 provider 的 winner 都保留明確失敗。
-- 一般 winner 沿用 TCP／UDP 共用及非 CDN ASN 別名；影片 winner 分協定。
+- 一般 winner 現依 M02 沿用上游的 prefer-asn、服務規則／ASN／站點主 key 及 TCP／UDP scope，
+  額外 ASN 別名與自有 CDN 表已退役；影片保留額外的 wildcard／協定隔離。
   進行中選舉另外分 TCP／UDP 與 IPv4／IPv6／domain，mapped IPv4、Host 優先及 Pure 語意保留。
-  不採用新版依 ASN／service claim 重映射 SmartTarget 的策略，避免順便改變規則 target 的協調範圍。
-- winner 身分、選定時間及 ASN 閒置期限保留；晚到的舊請求不能續期／清掉新選舉。
-  非同步品質與出口探測不再無條件清除共用 pin；新請求照資格篩選決定是否重選。
+  SmartTarget 重映射直接共用上游的規則規模、多網路與 service claim 判定。
+- winner 身分、選定時間及閒置續期保留；晚到的舊請求不能續期／清掉新選舉。
+  非同步品質與出口探測不再無條件清除 winner；新請求照資格篩選決定是否重選。
 - 倍率回升與到期重選沿用既有候選上限、倍率層及先發窗口。較低層開始後，高倍率撥號仍可完成；
   TCP 共用外層期限。UDP 在既有請求預算內為後續候選保留時間，association 成功即完成選舉。
 - 競速取消、請求期限、嘗試期限及真正傳輸失敗分開。只有傳輸失敗寫入撥號失敗統計。
   實際探測入口保留 StatusTest 的 host 根路徑、403／405 可達及 503 異常語意，
   不安裝 robots.txt／HTTP 回應內容所驅動的地區封鎖策略。
 - 成功換出口及站點 key 變化不關閉串流。一般 TCP/443 的品質清理保留既有傳輸；
-  明確手動封鎖及非一般 TLS 的處置入口保留；第三階段再接回影片／UDP 專用冷卻。
+  明確手動封鎖及非一般 TLS 的處置入口保留；第三階段接回影片／UDP 專用冷卻。
 
 測試保留原選舉、地址家族、快取身分及競速斷言，適配新版 Store 與測試初始化。
 新增真正 HTTP CONNECT／tracker／逐塊 echo 驗證 A 串流跨過 B 換線及倍率回升後仍完整，
@@ -86,10 +87,15 @@ root `.runtime/stage-2/upstream-control.json` 及其 log；沒有修改斷言接
 原始任務、可替換實作與退出條件見 [意圖索引](../../Docs/PATCH_INTENTS.md)，
 拆分依賴與證據見 [拆分紀錄](../../Docs/PATCH_SPLIT_0007.md)。
 
-本次只改變維護單位；兩次正式重播的 production／完整測試 tree 與拆分前相同。
+拆分當時只改變維護單位；該輪兩次重播的 production／完整測試 tree 與拆分前相同，
 pin、lock、overlay 及原來 0008 至 0012 的 bytes 保留。七個意圖各有同名 suite，
 可沿用上面的 `test --workspace ... --suite ...` 入口；suite 名稱由 registry／commands 擁有。
-下一步優先比較獨立的舊 key／ASN 相容政策與直接上游，不把拆分視為已縮減來源差異。
+
+其後使用者依 [M02](../../Docs/PATCH_INTENT_SOURCES.md#m02) 同意一般 key／ASN 跟隨上游，
+現已正式採用。0013 改為 49 行的影片範圍補丁，0015／0010 只重生上下文；20 份 overlay
+包含新的政策／CONNECT／串流回歸，舊的一般共用與 ASN 別名契約已按決定替換。
+比較、實作及驗證範圍見 [0013 審查](../../Docs/PATCH_REVIEW.md#a13-upstream-review)。
+來源 tree 已隨這項政策變更更新；上游 pin 與 root 歷史基準保持不變。
 
 ## 第三階段整合
 

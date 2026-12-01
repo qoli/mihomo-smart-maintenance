@@ -58,7 +58,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A04：Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](../Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | T02、[M01](PATCH_INTENT_SOURCES.md#m01) | DT-01 | H04；[候選差異](#a04) |
 | [A06：Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | T04、M01 | SC-07 | H06；[候選差異](#a06) |
 | [A07：Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch](../Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch) | T01、T06、M01 | SC-01、02、03 | H01、02、08；[成功選舉核心](#a07) |
-| [A13：Candidates/alpha/Patches/Mihomo/0013-preserve-legacy-winner-scope.patch](../Candidates/alpha/Patches/Mihomo/0013-preserve-legacy-winner-scope.patch) | 舊上游繼承、T01、T05、T06、M01 | SC-02 | 舊 key／ASN／影片範圍；[相容政策](#a13) |
+| [A13：Candidates/alpha/Patches/Mihomo/0013-preserve-video-winner-scope.patch](../Candidates/alpha/Patches/Mihomo/0013-preserve-video-winner-scope.patch) | T05、T06、[M02](PATCH_INTENT_SOURCES.md#m02) | SC-01、02、04 | 一般 key／ASN 跟隨上游，僅保留[影片範圍](#a13) |
 | [A14：Candidates/alpha/Patches/Mihomo/0014-preserve-request-dial-budget.patch](../Candidates/alpha/Patches/Mihomo/0014-preserve-request-dial-budget.patch) | T01、T06、T09、M01 | SC-02、03 | H02、08、11；[原請求預算與錯誤](#a14) |
 | [A15：Candidates/alpha/Patches/Mihomo/0015-reconsider-recovered-priority.patch](../Candidates/alpha/Patches/Mihomo/0015-reconsider-recovered-priority.patch) | T06、M01 | SC-02、03 | H08；[倍率回升](#a15) |
 | [A16：Candidates/alpha/Patches/Mihomo/0016-require-udp-capability.patch](../Candidates/alpha/Patches/Mihomo/0016-require-udp-capability.patch) | T07、M01 | SC-02 | H09；[UDP 能力](#a16) |
@@ -254,16 +254,19 @@ A13 至 A18。A07 現在只承擔 T01／T06 的選舉核心：單一 leader 成�
 對應 suite：`election`；串流清理的另一部分仍由 A08 擁有。
 
 <a id="a13"></a>
-### A13：把舊 winner 範圍列為相容政策
+### A13：上游一般政策與影片範圍的薄整合
 
-一般 TCP／UDP 共用 winner、非 CDN ASN 別名與 first-live-writer，源自舊 vernesong 上游
-`a9f9f0be`／`83f6444b`；影片協定範圍與別名身分／期限分別受 T05／T06 的後續實作影響。
-它們服務既有協調行為，但未找到使用者獨立要求舊 key 優於新版 SmartTarget 的證據。
-本輪保留規則 target、影片協定範圍及別名期限，將政策從 A07 分離，並提供 A08／A10 所用
-的影片／普通 TLS 分類 helper。這不是永久拒絕上游的要求。
-下一步先以可觀察行為比較上游協定化 winner、SmartTarget 與現有一般共用／ASN 政策；
-等價則縮小／退役，需要改產品行為則記具體決定。不能用 helper 字串相等代替效果比較。
-對應 suite：`winner-scope`。
+拆分時的一般 TCP／UDP 共用 winner、非 CDN ASN 別名與 first-live-writer，源自舊
+vernesong 上游 `a9f9f0be`／`83f6444b`；T05／T06 後續涉及影片與別名期限。
+[0013 審查](PATCH_REVIEW.md#a13-upstream-review) 證明兩套政策不等價；使用者在
+[M02](PATCH_INTENT_SOURCES.md#m02) 明確同意一般 key／ASN 跟隨上游並要求完成。
+
+候選現使用上游的服務規則／ASN／站點主 key 及 TCP／UDP scope，額外 ASN 別名與自有
+CDN 排除表已退役。A13 僅保留 googlevideo wildcard、影片協定範圍及 A08／A10 所需的
+影片／普通 TLS 分類 helper；不再修改 cache.go。A08 繼續保護站點換 key 時的原有串流。
+這是已接受的政策變更，不以舊 helper 斷言或舊共享 cache 表示法阻擋；快取身分與晚到結果
+保護仍由 A07 擁有。上游在實際影片／普通目標及協定隔離、tracker 處置入口等價時可退出薄補丁。
+對應 suite：`winner-scope`，包含新一般政策與影片隔離的獨立行為測試。
 
 <a id="a14"></a>
 ### A14：原請求預算與真實失敗分開
@@ -294,7 +297,8 @@ TCP-only 成員。這是能力資格，與 A10 的無回包冷卻不同。上游
 ### A17：TCP／UDP 不共用進行中選舉
 
 承接 H10／T08。避免另一協定的未完成結果／失敗污染 caller，同協定仍可去重；
-不要求永久 winner 一定分協定，該政策由 A13 單獨評估。實際並發 caller 等價時可退出，
+原任務不要求永久 winner 一定分協定；候選現依 M02 跟隨上游的一般 winner scope。
+進行中 flight 仍是獨立責任。實際並發 caller 等價時可退出，
 不能只檢查字串 key。對應 suite：`protocol`。
 
 <a id="a18"></a>

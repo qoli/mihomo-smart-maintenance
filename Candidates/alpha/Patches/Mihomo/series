@@ -1,7 +1,7 @@
 0004-preserve-dns-mapped-tcp-destination.patch
 0006-keep-model-updates-scheduled.patch
 0007-coordinate-successful-elections.patch
-0013-preserve-legacy-winner-scope.patch
+0013-preserve-video-winner-scope.patch
 0014-preserve-request-dial-budget.patch
 0015-reconsider-recovered-priority.patch
 0016-require-udp-capability.patch

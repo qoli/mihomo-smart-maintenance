@@ -110,11 +110,11 @@ index 28b9bfc2c30b0bbf9ab314457285fa1e9995a521..98eb6930fd6d631175589945522bbbd8
  
  func (s *Smart) getPriorityFactor(proxyName string) float64 {
 diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
-index 1383f2b21314915a37738324aaabcaa8f93376aa..13de991ad63add2344624712142017e28658c3b1 100644
+index 7ddab6c7915095b6febf1337a9f33ece034ac2dc..5847a566aae67c392fcf5a36806e6e6205882801 100644
 --- a/adapter/outboundgroup/smart_choice.go
 +++ b/adapter/outboundgroup/smart_choice.go
 @@ -30,19 +30,19 @@ func smartWinnerCacheScope(metadata *C.Metadata, asnNumber string) (string, stri
- 	return metadata.SmartTarget, asnNumber
+ 	return smart.NetScopedTarget(metadata.SmartTarget, metadata.NetWork == C.UDP), ""
  }
  
 -func (s *Smart) storeDialWinner(metadata *C.Metadata, asnNumber string, proxy C.Proxy) {
@@ -199,7 +199,7 @@ index 1383f2b21314915a37738324aaabcaa8f93376aa..13de991ad63add2344624712142017e2
  	} else if selection.cached != nil {
  		target, _ := smartWinnerCacheScope(metadata, selection.asnNumber)
  		s.store.TouchUnwrapResult(s.Name(), s.configName, target, selection.cached)
-@@ -200,6 +221,9 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+@@ -219,6 +240,9 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
  			if proxy, err := findSmartProxyByName(proxies, state.cached.Proxy); err == nil {
  				eligibility := s.proxyEligibility(metadata)
  				if eligibility.exclusion(proxy) == "" {
@@ -406,7 +406,7 @@ index a9520bf7686d5aa309bcdfd732b84a51c1365886..e609d205e02703e087f05de372b06884
 +	return selected
 +}
 diff --git a/component/smart/cache.go b/component/smart/cache.go
-index 26bd79533619e105890b77ac06a2999553359963..9a6ab10bb2c4ede1431c08ba98d808cbb053f1f0 100644
+index 2a7b56778ff553a64ef259274743b44e05956862..ad9f28f1e3d570de0fe27ad3538f52fde75d4e92 100644
 --- a/component/smart/cache.go
 +++ b/component/smart/cache.go
 @@ -54,8 +54,9 @@ type (

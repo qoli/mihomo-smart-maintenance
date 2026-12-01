@@ -291,6 +291,28 @@ M01 接受的是依計畫維護既有行為；未找到使用者逐項新指定 
 robots.txt 禁用或某個測試 helper。A09 根路徑相容與 A12 GotConn／複製 request 等適配決策
 需保留歸因，不能改寫為十一月最初的使用者要求。
 
+<a id="m02"></a>
+### M02：一般 key／ASN 判定跟隨直接上游
+
+Thread：`01a22db3-0e2b-74a1-9259-ddaeba28fefd`，標題「比較 Meta 與 Smart 上游差異」。
+Cwd：`/Volumes/Data/Github/localClash`；實際修改 `mihomo-smart-maintenance`。
+2026-12-01 19:53:02，Asia/Shanghai。直接使用者訊息：
+[R17:3743](/Users/ronnie/.codex/sessions/2026/12/01/rollout-2026-12-01T02-23-59-01a22db3-0e2b-74a1-9259-ddaeba28fefd.jsonl:3743)，
+message ID `msg_01a23173-803a-7972-9e84-276f039ac089`。
+
+在拆分提交 `b473814d150a4792bd2eaada1efc4b284ac3eeaf` 及
+[0013 比較／原型](PATCH_REVIEW.md#a13-upstream-review) 後，使用者明示：
+「同意你的建議『建議一般 key／ASN 判定跟隨上游』」，並要求尚未完成就完成它。
+前置建議已明列一般 TCP／UDP 分協定、不再借用額外 ASN winner、移除自有排除表，
+保留影片 scope、站點換 key 不關閉串流、成功選舉、完整預算與倍率回升。
+
+這是新的產品政策決定，取代候選對舊 target／ASN 別名及一般跨協定共用 winner 的維持；
+不是宣稱兩套政策等價，也不倒寫成 T01／T06 當年的原始規格。root 歷史重現仍保持原樣。
+一般判定使用上游現有 SmartTargetKey／NetScopedTarget；A13 縮為影片範圍與分類 hook，
+A07／A08／A14／A15 各自保留選舉、身分、串流、預算及恢復後比選責任。
+當前實作由候選 registry／series／契約與獨立測試擁有；結果由
+`.runtime/0013-adoption-001/` 的重播、正反對照及 suite 報告擁有。
+
 ## 14 個原始提交的直接證據
 
 本機 Git 來源為 `/Volumes/Data/Github/mihomo-Alpha`。逐份核對完整 origin 物件及 production

@@ -4,7 +4,10 @@
 冷卻、timing、同筆 DoH 備援及 localClash 消費介面已有本機契約。
 原候選 0007 已按原始目的拆成七份，重組後的 production／測試 tree 不變，詳見
 [拆分紀錄](PATCH_SPLIT_0007.md)；這不是第四階段採用或策略等價退役。
+其後已依 [M02 決定](PATCH_INTENT_SOURCES.md#m02) 將一般 key／ASN 判定接回上游，
+0013 僅保留影片薄整合，來源／測試 tree 隨這項明確政策變更更新。
 完整套件問題、分發與產品驗收仍待第四階段；root 整體 pin 尚未提升。
+本輪一般 key／ASN 的驗證及完整入站套件對照，見 [0013 採用記錄](PATCH_REVIEW.md#a13-upstream-review)。
 
 ## 已建立的基線
 
@@ -70,8 +73,9 @@
 
 選舉協調、不可變 winner 身分、倍率恢復、TCP 先發競速及 UDP 預算已重新接上新版入口；
 沿用新版排名、Store 持久化與 metric/error wrappers，沒有覆蓋全部舊引擎。
-一般 TCP／UDP 的 winner 共享及規則 SmartTarget 保留，不順帶採用上游新 key 重映射；
+第二階段當時保留一般 TCP／UDP winner 共享及規則 SmartTarget，未採用上游新 key 重映射；
 進行中等待鍵另分協定與地址類型，ASN 別名不延長原選舉的選定時間或閒置期限。
+後續 M02 已明確同意並完成一般 key／ASN 跟隨上游；此處原階段證據與當時輸入仍保留。
 
 對同版未修改 production code 的上游，獨立回歸重現 TCP／UDP 換 winner、普通 TLS 品質清理
 及 site-key 變化中斷既有 tracker，並確認實際 probe 使用 robots.txt、403 被記錄為封鎖。
@@ -149,8 +153,8 @@ manifest／重播 tree；非 Go fixture 限制在 testdata，不能覆蓋 produc
   後續同步仍需檢查上游新增的清理路徑，普通 TLS 保留責任不能只存在成功路徑。
 - 新版 target、Store、cache 及 LightGBM 已重構。不要覆蓋整份 `smart.go`；把必要 hook
   縮到成功勝者發佈、候選資格、錯誤分類、觀測／關閉責任的位置。
-- 候選保留一般 winner 的原 TCP／UDP 共用範圍與 ASN 別名，等待鍵另外隔離協定／地址類型。
-  上游新 SmartTarget 重映射與自動地區封鎖未採用；未來要改策略須提出行為差異及證據。
+- 候選已依 M02 採用上游的一般 SmartTarget／ASN 與協定 scope，額外 ASN 別名已退役；
+  等待鍵另隔離地址類型，影片範圍及站點換 key 的串流保護保留。上游自動地區封鎖仍未採用。
 - 中途讀寫 error callback、first-write CloseOnce 與丟包增量視窗已沿用上游，相關部分沒有另存重複 Patch。
   後續仍需核對取消／期限分類及實際協定的 relay 快路徑。
 - DoH hook 已保留上游 dial／TLS timeout，並將主／備援綁至原查詢期限；查詢取消的未採用握手

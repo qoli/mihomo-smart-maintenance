@@ -1,0 +1,49 @@
+Subject: Preserve video scope alongside upstream target keys
+Intent: Docs/PATCH_INTENTS.md#a13
+Decision: Docs/PATCH_INTENT_SOURCES.md#m02
+
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+index d3744ec58a688a03678f5b2bb813010740214826..7ddab6c7915095b6febf1337a9f33ece034ac2dc 100644
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -3,6 +3,7 @@ package outboundgroup
+ import (
+ 	"context"
+ 	"fmt"
++	"strings"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/component/smart"
+@@ -10,7 +11,22 @@ import (
+ 	"github.com/metacubex/mihomo/log"
+ )
+ 
++const smartVideoWildcard = "*.googlevideo.com"
++
++func smartOrdinaryTLS(metadata *C.Metadata) bool {
++	return metadata.NetWork == C.TCP && metadata.DstPort == 443 && metadata.Type != C.INNER &&
++		metadata.WildcardTarget != smartVideoWildcard
++}
++
++func smartVideoCDN(host string) bool {
++	host = strings.ToLower(strings.TrimSuffix(host, "."))
++	return host == "googlevideo.com" || strings.HasSuffix(host, ".googlevideo.com")
++}
++
+ func smartWinnerCacheScope(metadata *C.Metadata, asnNumber string) (string, string) {
++	if metadata.WildcardTarget == smartVideoWildcard {
++		return smart.FormatDBKey(metadata.SmartTarget, smartVideoWildcard, metadata.NetWork.String()), ""
++	}
+ 	return smart.NetScopedTarget(metadata.SmartTarget, metadata.NetWork == C.UDP), ""
+ }
+ 
+@@ -162,6 +178,9 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 		dstIP = metadata.DstIP.String()
+ 	}
+ 	wildcardTarget := smart.GetEffectiveTarget(metadata.Host, dstIP)
++	if metadata.DstPort == 443 && metadata.Type != C.INNER && smartVideoCDN(metadata.RuleHost()) {
++		wildcardTarget = smartVideoWildcard
++	}
+ 	metadata.WildcardTarget = wildcardTarget
+ 	if metadata.SmartTarget == "" {
+ 		metadata.SmartTarget = wildcardTarget

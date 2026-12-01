@@ -10,7 +10,7 @@
     "status": "stage-3-source-candidate",
     "reference_remote": "https://github.com/qoli/mihomo-Alpha.git",
     "reference_commit": "f8ce6e99286387496fc58f5b792f2cc9e2fc20d6",
-    "expected_tree": "3ec304dd30ad21e75e63eb0868f5e803c776887d",
+    "expected_tree": "53cf031a40af72d66daac95955791b832dee26a5",
     "excluded_reference_paths": [
       ".github/workflows/build.yml",
       "AGENTS.md",
@@ -20,7 +20,7 @@
       "docs/fork-intent/smart-connections.md",
       "docs/fork-intent/tcp-destination.md"
     ],
-    "meaning": "最新直接上游的來源遷移候選，涵蓋 DT-01 及 SC-01 至 SC-07 的本機契約；分發、完整套件問題及產品驗收仍待第四階段，尚未提升 root pin。reference_commit 保留歷史 fork 來源。"
+    "meaning": "直接上游的來源遷移候選，涵蓋 DT-01 及 SC-01 至 SC-07 的本機契約；一般 key／ASN 依 M02 使用者決定跟隨上游，保留影片 scope、成功選舉、原預算、倍率回升及串流保護。分發、完整套件問題及產品驗收仍待第四階段，尚未提升 root pin；reference_commit 保留歷史 fork 來源。"
   },
   "migration_candidate": {
     "commit": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",

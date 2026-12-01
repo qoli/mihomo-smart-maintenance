@@ -17,9 +17,10 @@
       "component/smart",
       "constant/metadata.go"
     ],
-    "known_limit": "一般 winner 維持 TCP／UDP 共用，等待鍵分協定／地址家族；影片 winner 分協定。交付前冷卻、原 context 重選及晚到 cache 身分已接線；正式 router 待驗收。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "adapted"
+    "candidate_disposition": "adapted",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02"
   },
   "SC-03": {
     "behavior": "區分真實傳輸失敗、取消、期限與端點政策",
@@ -41,7 +42,7 @@
       "common/net",
       "common/callback"
     ],
-    "known_limit": "原門檻與冷卻沿用；測試以真實 UDP 封包及推進採樣時鐘驗證，非牆鐘長時間播放。已交付 association 可收遲來回包；UDP 否決不刪共用 TCP winner／host-failure。冷卻只在此 Smart 實例記憶體中。",
+    "known_limit": "原門檻與冷卻沿用；測試以真實 UDP 封包及推進採樣時鐘驗證，非牆鐘長時間播放。已交付 association 可收遲來回包；UDP 否決不刪TCP winner／host-failure。冷卻只在此 Smart 實例記憶體中。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted"
   },

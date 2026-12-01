@@ -59,39 +59,46 @@
       "patch": "0007-coordinate-successful-elections.patch",
       "maintenance_commit": "6fa1850992c65fe360204b7a2e29b8eeef36a4fd"
     },
-    "integration_notes": "排名不再直接寫 winner；本責任提供其他意圖所用的選舉／結果介面。具體快取表示可改；退役時需重建剩餘整合，不能以 hunk 衝突判斷必要性。"
+    "integration_notes": "排名不再直接寫 winner；本責任提供其他意圖所用的選舉／結果介面。具體快取表示可改；退役時需重建剩餘整合，不能以 hunk 衝突判斷必要性。 一般 SmartTarget／協定 key 沿用直接上游，不另建 ASN winner 別名。"
   },
-  "0013-preserve-legacy-winner-scope.patch": {
-    "origin_commit": "a9f9f0bea21781bee085f50eceae70f9943e920e",
+  "0013-preserve-video-winner-scope.patch": {
+    "origin_commit": "f2eb0e6d9c8c4b4406a6b4b106f1295d144c2ef7",
     "origin_commits": [
-      "a9f9f0bea21781bee085f50eceae70f9943e920e",
-      "83f6444bc68e87a9e63cc0284c92636243a902c5",
       "f2eb0e6d9c8c4b4406a6b4b106f1295d144c2ef7",
       "003382c9882a5babd176bb6b36981f7c13a931ce"
     ],
-    "purpose": "隔離舊版繼承政策：保留規則 target、一般 TCP／UDP 共用 winner、非 CDN ASN 別名與影片協定範圍；別名共用身分及閒置期限。",
+    "purpose": "一般 key／ASN 判定沿用直接上游；只補 googlevideo wildcard、影片協定範圍與串流／冷卻所用分類 hook。",
     "contracts": [
-      "SC-02"
+      "SC-01",
+      "SC-02",
+      "SC-04"
     ],
-    "retire_when": "以原始可觀察目的比較上游協定化 winner／SmartTarget，證明可等價取代或記錄具體策略改變決定後，重建剩餘整合並保留行為測試。",
+    "retire_when": "上游在實際選點／tracker 入口提供等價影片與普通目標分離、影片協定隔離及串流保留，這些分類 hook 可共用時。",
     "status": "adapted",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
     "watch_paths": [
       "adapter/outboundgroup/smart_choice.go",
-      "component/smart/cache.go"
+      "component/smart/target.go",
+      "component/smart/store.go"
     ],
     "intent": "Docs/PATCH_INTENTS.md#a13",
     "source_tasks": [
-      "Docs/PATCH_INTENT_SOURCES.md#t01",
       "Docs/PATCH_INTENT_SOURCES.md#t05",
-      "Docs/PATCH_INTENT_SOURCES.md#t06"
+      "Docs/PATCH_INTENT_SOURCES.md#t06",
+      "Docs/PATCH_INTENT_SOURCES.md#m02"
     ],
     "test_suite": "winner-scope",
     "split_from": {
       "patch": "0007-coordinate-successful-elections.patch",
       "maintenance_commit": "6fa1850992c65fe360204b7a2e29b8eeef36a4fd"
     },
-    "integration_notes": "這是相容政策，不是使用者明示舊 key 優於上游；同時提供後續串流／冷卻所用的影片與普通 TLS 分類 helper。"
+    "integration_notes": "使用者同意一般 key／ASN 判定跟隨上游，退役一般跨協定 winner 共用、額外 ASN 別名及自有 CDN 表；0013 不再修改 cache.go。0008 保留站點換 key 不關閉串流，0007／0014／0015 的選舉、預算與回升目的繼續保留。",
+    "decision": "Docs/PATCH_INTENT_SOURCES.md#m02",
+    "supersedes": "0013-preserve-legacy-winner-scope.patch",
+    "upstream_reuse": [
+      "component/smart/target.go",
+      "component/smart/store.go"
+    ]
   },
   "0014-preserve-request-dial-budget.patch": {
     "origin_commit": "a1c312edc5896b944a85bb30ccf684177bb1ba70",
@@ -155,7 +162,8 @@
       "patch": "0007-coordinate-successful-elections.patch",
       "maintenance_commit": "6fa1850992c65fe360204b7a2e29b8eeef36a4fd"
     },
-    "integration_notes": "依賴 0007 選舉身分與 0014 撥號機制；倍率分層／先發算法可改，恢復後比選與既有串流目的保留。"
+    "integration_notes": "依賴 0007 選舉身分與 0014 撥號機制；倍率分層／先發算法可改，恢復後比選與既有串流目的保留。",
+    "key_policy_adaptation": "配合一般 key／ASN 跟隨上游重生 Patch 上下文；本 Patch 的倍率／冷卻功能修改保持原樣。"
   },
   "0016-require-udp-capability.patch": {
     "origin_commit": "70dcb22d14d614442d20815515c5b47f6eff3593",
@@ -291,7 +299,8 @@
       "tunnel/statistic",
       "component/smart"
     ],
-    "integration_notes": "沿用新版 Store、metric/error wrappers 與 loss windows；不複製 common/net 或 callback。手動選擇採不可變字串的原子讀寫。"
+    "integration_notes": "沿用新版 Store、metric/error wrappers 與 loss windows；不複製 common/net 或 callback。手動選擇採不可變字串的原子讀寫。",
+    "key_policy_adaptation": "配合一般 key／ASN 跟隨上游重生 Patch 上下文；本 Patch 的倍率／冷卻功能修改保持原樣。"
   },
   "0011-observe-connection-phases.patch": {
     "origin_commit": "48e6b0c316f4ca32f94cd68fdc2235fd0238db12",

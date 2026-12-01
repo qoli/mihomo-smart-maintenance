@@ -204,7 +204,7 @@
         "./adapter/outboundgroup",
         "./component/smart",
         "-run",
-        "^(TestSmartWinnerScopeRetainsGeneralSharingAndVideoIsolation|TestUnwrapCacheASNAliasRetainsElectionAndExpiry)$",
+        "^(TestSmartWinnerScopeSeparatesProtocolsAndVideo|TestUnwrapCacheKeepsTargetsIndependentWithSameASN|TestSmartTargetPolicyUsesUpstreamServiceKeys|TestSmartServiceRulesDoNotBorrowASNWinners|TestSmartSiteRekeyKeepsExistingStream|TestSmartTCPWinnerDoesNotPinUDPAssociation)$",
         "-count=1",
         "-v"
       ],
