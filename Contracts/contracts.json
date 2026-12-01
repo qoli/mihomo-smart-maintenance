@@ -6,9 +6,10 @@
       "tunnel/statistic",
       "common/callback"
     ],
-    "known_limit": "長連線外部 oracle 待新候選驗收；focused 測試不是完整串流驗收。",
+    "known_limit": "本機實際 HTTP CONNECT、tracker 與逐塊 echo 驗證換 winner、key、品質及倍率回升時保留串流；正式 router／真實長時間串流仍待產品驗收。UDP 成功路徑用受控 association，未等同 UDP 封包外部驗收。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "source_status": "adopted"
   },
   "SC-02": {
     "behavior": "成功選舉、快取身分、協定及地址家族隔離",
@@ -17,9 +18,11 @@
       "component/smart",
       "constant/metadata.go"
     ],
-    "known_limit": "winner 快取範圍與進行中選舉範圍分開審查。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02",
+    "source_status": "adopted"
   },
   "SC-03": {
     "behavior": "區分真實傳輸失敗、取消、期限與端點政策",
@@ -28,9 +31,10 @@
       "component/smart",
       "common/callback"
     ],
-    "known_limit": "403/405 可達性不可被新版 response probe 默默改成封鎖。",
+    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "source_status": "adopted"
   },
   "SC-04": {
     "behavior": "一般 TLS 保留、影片劣化與 UDP 專屬否決",
@@ -41,9 +45,10 @@
       "common/net",
       "common/callback"
     ],
-    "known_limit": "UDP association 成功即交付；完全無回包否決不追溯關閉已交付通道。",
+    "known_limit": "原門檻與冷卻沿用；測試以真實 UDP 封包及推進採樣時鐘驗證，非牆鐘長時間播放。已交付 association 可收遲來回包；UDP 否決不刪TCP winner／host-failure。冷卻只在此 Smart 實例記憶體中。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "source_status": "adopted"
   },
   "SC-05": {
     "behavior": "建連、首次寫讀、關閉與冷卻具有可關聯診斷",
@@ -53,9 +58,15 @@
       "common/callback",
       "common/net"
     ],
-    "known_limit": "缺乏 first-write 時維持 unobserved，不填假時間。",
+    "known_limit": "first-write 仍只在 NeedHandshake 時觀測；缺少時保持 unobserved。實際 callbacks、trace／tracker 關聯及原生 TCP relay 已有斷言，未窮盡所有傳輸協定解包路徑。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "upstream_reuse": [
+      "common/callback/error_callback.go",
+      "common/callback/callback.go",
+      "component/smart/tcpstats"
+    ],
+    "source_status": "adopted"
   },
   "SC-06": {
     "behavior": "同筆 TCP DoH 查詢內切換 Smart 備援",
@@ -65,9 +76,10 @@
       "tunnel/dns_smart.go",
       "adapter/outboundgroup"
     ],
-    "known_limit": "現有 50 候選離線實驗未成為 checked-in contract test；focused 套件不宣稱已驗證此能力。",
+    "known_limit": "已加入 50 個實際 loopback HTTP 代理候選的 TLS／DoH 靜默、HTTP/1.1／2、client 續用、舊並行請求、固定／選路變更、取消與握手釋放測試。不是正式出口或 HTTP/3 wire 驗收。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "source_status": "adopted"
   },
   "SC-07": {
     "behavior": "模型啟動下載失敗後保留舊模型與更新排程",
@@ -77,7 +89,8 @@
     ],
     "known_limit": "模型格式與新 feature order 需分開驗證。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "source_status": "adopted"
   },
   "DT-01": {
     "behavior": "DNSMapping/DNSHosts 的 TCP 真實目的 IP 保留",
@@ -88,7 +101,8 @@
     ],
     "known_limit": "規則 metadata 與實際撥號 metadata 的責任分開。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "adapted",
+    "source_status": "adopted"
   },
   "CI-01": {
     "behavior": "二進制來源、版本、Patch 與資產校驗可追溯",
@@ -97,8 +111,9 @@
       "go.mod",
       "go.sum"
     ],
-    "known_limit": "舊 workflow 凍結於 Distribution；90 組包裝、UPX 及 rolling 尚未遷移驗收。",
+    "known_limit": "root-owned recipe、固定工具鏈／CA、來源與校驗、六組目標及兩項 UPX 已有本機證據；完整 90 組 hosted 矩陣、Docker image／rolling／正式發布尚待各自驗證，不作為已驗證來源同步的前置依賴。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
-    "candidate_disposition": "needs-review"
+    "candidate_disposition": "distribution-validation-in-progress",
+    "source_status": "root-owned-local-builds-verified"
   }
 }

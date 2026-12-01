@@ -4,16 +4,17 @@
 
 下文的來源相等與 19 份 overlay 證據限定於 `b473814` 拆分時。其後 M02 已同意並完成
 一般 key／ASN 跟隨上游，現行 0013 僅保留影片 scope，政策與新驗證見
-[0013 審查](PATCH_REVIEW.md#a13-upstream-review)。現行完整集合及目的由 series／registry 擁有。
+[0013 審查](PATCH_REVIEW.md#a13-upstream-review)。第四階段已將 Alpha 集合移至 root；
+下文拆分結果仍限定當時輸入，現行連結指向 root 的 series／registry。
 
 原候選 `0007` 將成功選舉、繼承的 winner 政策、撥號預算、倍率回升及三項資格／隔離修正
 混成同一維護單位。本輪依使用者「按照意圖拆分成多個 Patch」的要求，拆成七份。
 它們重組後的 production source 與全部測試 source tree 均與拆分前相同。
-候選目前有 14 份 Patch；root 的 14 份歷史 Patch 保持凍結，兩者不是疊加套用。
+拆分時候選有 14 份 Patch，當時 root 的 14 份歷史 Patch 保持凍結，兩者不是疊加套用。
 
 這次建立可分別審查、適配與退役的責任，尚未縮減最終 production 差異或更換選路策略。
-上游 pin、候選範圍與 expected tree 仍由候選 [lock](../Candidates/alpha/Upstream.lock.json) 擁有；
-套用順序只由 [series](../Candidates/alpha/Patches/Mihomo/series) 擁有，不能按檔名排序套用。
+現行上游 pin、範圍與 expected tree 由 root [lock](../Upstream.lock.json) 擁有；
+套用順序只由 [series](../Patches/Mihomo/series) 擁有，不能按檔名排序套用。
 
 ## 意圖與來源
 
@@ -32,8 +33,8 @@
 | [0018：進行中地址家族隔離](PATCH_INTENTS.md#a18) | T10；IPv6 失敗不令可用 IPv4 提前失敗，保留 domain／mapped IPv4／Host 邊界 | `address-family` |
 
 每份的完整 origin commits、intent／任務引用、契約、watch paths、退出條件及 suite 名稱
-保存於候選 [registry](../Candidates/alpha/Patches/registry.json)。suite 命令由
-[Tests/commands.json](../Candidates/alpha/Tests/commands.json) 擁有，沿用既有獨立契約測試，
+現保存於 root [registry](../Patches/registry.json)。suite 命令由
+[Tests/commands.json](../Tests/commands.json) 擁有，沿用既有獨立契約測試，
 沒有把測試塞回 Patch，也沒有更改現有 19 份 overlay。
 
 ## 依賴與可替換邊界

@@ -10,69 +10,85 @@ on:
       - 'Tests/**'
       - 'Scripts/**'
       - 'Distribution/**'
-      - 'Candidates/**'
+      - '.github/workflows/distribution.yml'
       - '.github/workflows/verify.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  GOTOOLCHAIN: local
+  SKIP_CONCURRENT_TEST: '0'
+  SKIP_INTEROP_TEST: '0'
+
 jobs:
-  verify:
+  patch-source:
+    name: Patch contracts and essential build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26'
-          cache: false
+      - name: Use the checksum-pinned MetaCubeX SDK
+        run: |
+          mkdir -p .runtime
+          python3 Scripts/distribute.py tool --output .runtime/tool > .runtime/go.json
+          python3 -c 'import json, os, pathlib; print(pathlib.Path(json.load(open(".runtime/go.json"))["executable_path"]).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
       - run: python3 -m unittest discover -s Tests -p 'test_*.py' -v
       - run: python3 Scripts/maintain.py verify
       - run: python3 Scripts/maintain.py fetch
       - run: python3 Scripts/maintain.py replay --output .runtime/ci
       - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite focused
+      - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite shared
+      - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite race
+      - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite shared-gvisor
+      - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite consumer
       - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite build
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pinned-source-evidence
+          name: patch-source-evidence
+          include-hidden-files: true
           path: |
             .runtime/ci/report.json
             .runtime/ci/tests-*/report.json
             .runtime/ci/tests-*/*.log
+            .runtime/ci/tests-*/consumer-input.json
+            .runtime/ci/tests-*/localclash/report.json
+            .runtime/ci/tests-*/localclash/consumer.log
+            .runtime/ci/tests-build/artifacts/report.json
           if-no-files-found: error
 
-  alpha-candidate:
+  full-suite:
+    name: Full source diagnostics (${{ matrix.suite }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [full-native, full-gvisor]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26'
-          cache: false
-      - run: python3 Scripts/maintain.py --root Candidates/alpha verify
-      - run: python3 Scripts/maintain.py --root Candidates/alpha fetch
-      - run: python3 Scripts/maintain.py --root Candidates/alpha replay --output .runtime/ci-alpha
-      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite focused
-      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite shared
-      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite race
-      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite shared-gvisor
-      - run: python3 Scripts/maintain.py --root Candidates/alpha test --workspace .runtime/ci-alpha --suite consumer
+      - name: Use the checksum-pinned MetaCubeX SDK
+        run: |
+          mkdir -p .runtime
+          python3 Scripts/distribute.py tool --output .runtime/tool > .runtime/go.json
+          python3 -c 'import json, os, pathlib; print(pathlib.Path(json.load(open(".runtime/go.json"))["executable_path"]).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
+      - run: python3 Scripts/maintain.py verify
+      - run: python3 Scripts/maintain.py fetch
+      - run: python3 Scripts/maintain.py replay --output .runtime/ci
+      - run: python3 Scripts/maintain.py test --workspace .runtime/ci --suite ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: partial-alpha-evidence
+          name: source-${{ matrix.suite }}-evidence
+          include-hidden-files: true
           path: |
-            .runtime/ci-alpha/report.json
-            .runtime/ci-alpha/tests-*/report.json
-            .runtime/ci-alpha/tests-*/*.log
-            .runtime/ci-alpha/tests-*/consumer-input.json
-            .runtime/ci-alpha/tests-*/localclash/report.json
-            .runtime/ci-alpha/tests-*/localclash/consumer.log
+            .runtime/ci/report.json
+            .runtime/ci/tests-*/report.json
+            .runtime/ci/tests-*/*.log
           if-no-files-found: error

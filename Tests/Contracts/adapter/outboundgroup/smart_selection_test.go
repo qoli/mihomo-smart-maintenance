@@ -37,7 +37,7 @@ func TestSmartUDPFallbacksRequireUDPSupport(t *testing.T) {
 		{name: "unhealthy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+			s := newSmartContract(t)
 			metadata := &C.Metadata{NetWork: C.UDP, Host: "grok.com", DstPort: 443}
 			metadata.WildcardTarget = smart.GetEffectiveTarget(metadata.Host, metadata.DstIP.String())
 			tcpOnly := smartPriorityTestProxy{smartVideoTestProxy: smartVideoTestProxy{name: "tcp-only", packet: &smartMonitorTestPacketConn{}}, alive: tc.alive}
@@ -46,7 +46,7 @@ func TestSmartUDPFallbacksRequireUDPSupport(t *testing.T) {
 			if tc.alive {
 				// Both nodes pass the URL check, but the target has a recorded failure on each.
 				for _, p := range all {
-					s.store.UpdateHostStatus(s.Name(), s.configName, metadata.WildcardTarget, metadata, p.Name(), 1, s.hostFailLimit, true, true, 1)
+					s.store.UpdateHostStatus(s.Name(), s.configName, metadata.WildcardTarget, metadata, p.Name(), 1, int(s.hostFailLimit.Load()), true, true, 1, 0)
 				}
 			}
 
@@ -82,7 +82,7 @@ func (ctx smartSelectionWaitContext) Done() <-chan struct{} {
 
 func TestSmartConcurrentSelectionSeparatesTCPAndUDP(t *testing.T) {
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	tcpOnly := smartVideoTestProxy{name: "tcp-only"}
 	udp := smartVideoTestProxy{name: "udp", udp: true}
 	s.providerProxies = []C.Proxy{tcpOnly, udp}
@@ -145,7 +145,7 @@ func (p smartPacketDialTestProxy) ListenPacketContext(ctx context.Context, _ *C.
 
 func TestSmartUDPSelectionLeavesTimeForNextCandidate(t *testing.T) {
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
@@ -205,8 +205,8 @@ func TestSmartUDPSelectionLeavesTimeForNextCandidate(t *testing.T) {
 
 func TestSmartPriorityElectionReservesRoomForOtherTiers(t *testing.T) {
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
-	applyPolicyPriority(s, "US:5;JP:4")
+	s := newSmartContract(t)
+	s.applyPolicyPriority("US:5;JP:4")
 	metadata := &C.Metadata{NetWork: C.TCP, SmartTarget: "stream", WildcardTarget: "*.example.com"}
 	var all []C.Proxy
 	for i := 0; i < maxSelected+3; i++ {
@@ -237,8 +237,8 @@ func TestSmartPriorityElectionReservesRoomForOtherTiers(t *testing.T) {
 }
 
 func TestSmartFixedSelectionBypassesPriorityElection(t *testing.T) {
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart})}
-	applyPolicyPriority(s, "US:5")
+	s := newSmartContract(t)
+	s.applyPolicyPriority("US:5")
 	s.providerProxies = []C.Proxy{smartVideoTestProxy{name: "US"}, smartVideoTestProxy{name: "NL"}}
 	s.ForceSet("NL")
 	for _, network := range []C.NetWork{C.TCP, C.UDP} {
@@ -251,8 +251,9 @@ func TestSmartFixedSelectionBypassesPriorityElection(t *testing.T) {
 
 func TestSmartPriorityRecheckUsesElectionTimeAndRecovery(t *testing.T) {
 	now := time.Now()
-	s := &Smart{priorityRecheckInterval: time.Minute}
-	applyPolicyPriority(s, "US:5;JP:4")
+	s := newSmartContract(t)
+	s.priorityRecheckInterval = time.Minute
+	s.applyPolicyPriority("US:5;JP:4")
 	entry := &smart.UnwrapResult{
 		Proxy: "NL", SelectedAt: now, EligibleHigher: map[string]struct{}{"US": {}},
 	}

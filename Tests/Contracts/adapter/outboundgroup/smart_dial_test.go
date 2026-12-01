@@ -20,7 +20,7 @@ func (c *smartDialTestConn) Close() error {
 }
 
 func TestSmartSoftHeadStartDoesNotCancelPreferredDial(t *testing.T) {
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart})}
+	s := newSmartContract(t)
 	proxies := []C.Proxy{smartVideoTestProxy{name: "US"}, smartVideoTestProxy{name: "NL"}}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -64,7 +64,7 @@ func TestSmartSoftHeadStartDoesNotCancelPreferredDial(t *testing.T) {
 }
 
 func TestSmartDialFailuresAdvanceTiersAndPreserveCauses(t *testing.T) {
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart})}
+	s := newSmartContract(t)
 	proxies := []C.Proxy{smartVideoTestProxy{name: "US"}, smartVideoTestProxy{name: "JP"}, smartVideoTestProxy{name: "NL"}}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

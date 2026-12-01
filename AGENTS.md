@@ -4,9 +4,14 @@ Read `Docs/MAINTENANCE.md` and the applicable contracts before changing pins,
 patches, test overlays or distribution. `Upstream.lock.json` owns the exact
 source pin; `Patches/Mihomo/series` owns patch order. Do not duplicate them in docs.
 
-`Candidates/alpha` is a separate, explicitly scoped migration profile. Use the
-root `Scripts/maintain.py --root Candidates/alpha` entry point. Its partial
-results never promote the root pin or establish pending Smart contracts.
+The root is the sole active source profile. Adopt a new upstream pin when strict
+replay, affected patch contracts and essential builds support it. Classify
+failures by demonstrated responsibility and differential regression, including
+shared dependencies; a file outside a patch is not proof of independence.
+Established upstream/environment/product-layer problems remain failed evidence
+and are tracked separately from source adoption. Unknown causes require review.
+Full distribution, product acceptance and publication are separate decisions;
+source adoption never turns their pending or failed results into passes.
 
 - The sole direct upstream is `https://github.com/vernesong/mihomo.git`, `Alpha`.
   MetaCubeX is transitive upstream. A remote called `upstream` is not provenance.

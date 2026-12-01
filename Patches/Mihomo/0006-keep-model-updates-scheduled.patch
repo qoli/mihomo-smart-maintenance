@@ -3,27 +3,13 @@ Subject: 啟動模型更新失敗後仍保留排程。
 Contracts: SC-07
 Retire-When: 上游啟動失敗及下個排程回歸均通過。
 
+Rebased-On: https://github.com/vernesong/mihomo/commit/d7c67333617e162f698a1339bb0b7fc9aa7547d6
+
 diff --git a/component/updater/update_lgbm.go b/component/updater/update_lgbm.go
-index 17a6329f7045b749a38bdbf91820bdfbf940e636..8cb9a695d1efebbaac59a99df303d0bf4645e4d6 100644
+index 0bd68a895677e79e76fd4d7877a2ce19dede4ebc..8cb9a695d1efebbaac59a99df303d0bf4645e4d6 100644
 --- a/component/updater/update_lgbm.go
 +++ b/component/updater/update_lgbm.go
-@@ -33,7 +33,6 @@ func LgbmUpdateInterval() int {
- 	return lgbmUpdateInterval
- }
- 
--
- func SetLgbmAutoUpdate(newAutoUpdate bool) {
- 	lgbmAutoUpdate = newAutoUpdate
- }
-@@ -42,7 +41,6 @@ func SetLgbmUpdateInterval(newUpdateInterval int) {
- 	lgbmUpdateInterval = newUpdateInterval
- }
- 
--
- func UpdateLgbmModel() (err error) {
- 	modelUrl := lightgbm.LgbmUrl()
- 	if modelUrl == "" {
-@@ -128,35 +126,39 @@ func getLgbmModelUpdateTime() (time time.Time, err error) {
+@@ -126,35 +126,39 @@ func getLgbmModelUpdateTime() (time time.Time, err error) {
  }
  
  func RegisterLgbmUpdater() {

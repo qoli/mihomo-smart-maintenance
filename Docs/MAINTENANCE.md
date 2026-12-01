@@ -31,13 +31,14 @@
 - `Tests/Contracts` 擁有行為回歸，從 Patch 中分離。來源快照只在驗證時注入這些測試。
   退役 Patch 不自動移除測試；上游改變內部介面時，可適配 test access，保留行為斷言。
 
-階段性遷移使用 [Candidates/alpha](../Candidates/alpha/README.md) 的獨立維護副本，
-從 root 以 `Scripts/maintain.py --root Candidates/alpha` 操作。副本擁有自己的 pin、series、
-registry、contract scope、測試及 manifest；root 的歷史基準保持不變。
-其 scope 將所有契約分成 included／pending，兩者不可重疊或遺漏；Patch 不得超出 included。
-verify、重播及測試報告均保存 scope，局部通過不提升 pending 契約或整體 pin。
-分發尚未納入時，副本以 `distribution_reference: null` 明確排除舊分發政策；省略欄位則仍要求
-歷史 `Distribution/legacy-build.yml`。這是明確的候選設定，不是讀檔失敗後的替代行為。
+root 是唯一活躍的維護來源。階段性 `Candidates/alpha` 已完成來源適配並移至 root，
+歷史基準及各階段輸入由 Git 與原始 run 保存，不長期維護兩套 stack。
+scope 將契約分成 included／pending，兩者不可重疊或遺漏；Patch 不得超出 included。
+verify、重播及測試報告均保存 scope；來源採用不提升 pending 的完整分發或產品驗收。
+`distribution_reference: null` 明確排除舊分發政策；省略欄位則仍要求
+歷史 `Distribution/legacy-build.yml`。這是明確設定，不是讀檔失敗後的替代行為。
+分發由根目錄 [Distribution](../Distribution/README.md) 擁有，另以 recipe hash
+綁定 root 的 manifest、build source tree、CA 與工具鏈；來源 manifest 不混入舊 workflow。
 
 `Tests/Contracts` 的全部輸入必須列於 overlays。普通 overlay 只允許 `_test.go`；
 `kind: fixture` 必須從該目錄的 `testdata/` 注入上游 `testdata/`，同樣受 manifest、
@@ -68,7 +69,7 @@ python3 -m unittest discover -s Tests -p 'test_*.py' -v
 [Patch 意圖索引](PATCH_INTENTS.md) 關聯每個歷史／候選 series 項目、原始任務與 owning contract；
 [來源登記](PATCH_INTENT_SOURCES.md) 保存精簡的使用者要求、接受設計、後續修正及取證引用。
 兩者是活的設計依據，不另定 pin、套用順序、測試結果或發布歷史，也不是新的可執行 registry。
-歷史重現與候選是兩個範圍，Patch 路徑必須帶出所屬範圍；不能把同號檔案當成同一目的。
+歷史重現與現行來源是兩個範圍，歷史 Patch 連結固定至當時 Git 提交；不能把同號檔案當成同一目的。
 
 新增 Patch 前，先記原始症狀、使用者要解決的問題與可觀察行為，再記上游缺少甚麼、
 為何需要此層修改及退出條件。把證據分清楚：使用者明示、使用者接受的 Codex 提案、
@@ -142,9 +143,9 @@ compare 保留完整 diff、提交列表、所有變更路徑及每份 Patch 的
 | 維護工具 | Python unittest、verify | hash、順序、衝突、不可覆寫及報告流程 |
 | 重現 | replay 的兩個 source tree | 同 pin／輸入可重現，初始基準與舊 fork Go tree 相同 |
 | 本機回歸 | test --suite focused / race | 明列的選舉、冷卻、快取、模型排程與目的 IP 回歸 |
-| 消費介面 | 候選 test --suite consumer | 實際 Smart JSON 交給固定 localClash commit 的消費函式 |
+| 消費介面 | test --suite consumer | 實際 Smart JSON 交給固定 localClash commit 的消費函式 |
 | 完整套件 | test --suite full | 一般與 with_gvisor 的 Go 套件結果，保留 skip 與失敗 |
-| 建置 | test --suite build | host binary、內嵌版本、SHA-256 與建置日誌 |
+| 建置 | test --suite build、Scripts/distribute.py | 鎖定 SDK、核心、封裝及對應 source／checksums |
 | 產品驗收 | localClash／LuCI 的選測流程 | 指定版本、環境與外部 oracle 的實際行為 |
 
 ```sh
@@ -154,18 +155,35 @@ python3 Scripts/maintain.py test --workspace .runtime/candidate-001 --suite full
 python3 Scripts/maintain.py test --workspace .runtime/candidate-001 --suite build
 ```
 
-命令、環境設定與 suite 名稱由 `Tests/commands.json` 定義，不在腳本複製另一份。
+命令、環境設定與 suite 名稱由所選 profile 的 `Tests/commands.json` 定義。
+分發矩陣原本標記 test 的三個 Linux 目標另由 root recipe 執行兩種完整 build gate；
+這是舊分發責任的遷移，失敗不降級成只編譯。另提供 full-native／full-gvisor，
+使首個完整 suite 失敗時，仍可用獨立輸出取得第二種 tags 的結果。
 每個 suite 使用新的輸出目錄並保存首次失敗，沒有自動重試；重試用新的 replay run。
 結果記錄上游 SHA、manifest、tree、runner SHA、Go toolchain、原始命令及日誌。
 binary 版本由上游 SHA 與 manifest hash 組成，建置結果另記資產 SHA-256。
 Go 命令明確使用 `-buildvcs=false`，避免把外層維護 repo 的 VCS 狀態誤當成生成核心的來源；
 實際來源由上述 pin、manifest 及 tree 識別。
 
-候選已加入 SC-06 的 50 候選 loopback 契約，以及 SC-01 的受控 CONNECT／tracker／逐塊串流、
+來源更新的依賴判斷以 Patch 責任與差分回歸為準：先將直接上游 HEAD 解析為完整 SHA，
+完成必要適配／等價審查、嚴格雙重播、受影響契約及共享依賴測試與基本建置，再採用 pin。
+責任包含 Patch 與上游的互動，不以「失敗檔案未被 Patch 修改」判定無關；尚未歸因的失敗
+也不能直接當作 Patch 外問題。先取得足以判定來源採用的對照證據，保留未解部分及其範圍。
+已證明屬上游、環境或其他產品層的問題獨立追蹤，不要求先修好它們才同步來源。
+完整分發矩陣、特定平台產品驗收及發布有各自的 gate；其未完成狀態不自動阻擋來源 pin，
+來源 pin 更新也不代表這些 gate 通過。
+
+失敗的歸因與 suite 的退出狀態分開記錄。相同 pin、工具鏈與命令下，已在未套 Patch 上游
+重現的同類失敗按上游／環境基線追蹤，保留 FAILED，不單憑這項基線要求新增修復 Patch
+或阻擋候選採用。這個分類只適用於實際對照的範圍；失敗子案例集合不同時明記差異，
+候選新增或可重現惡化的行為另行調查。產品行為及發布平台是否可接受仍由相應驗收判定，
+不因「上游也失敗」就將產品驗收改記通過，亦不以 skip 或放寬 assertion 處理基線。
+
+現行來源已加入 SC-06 的 50 候選 loopback 契約，以及 SC-01 的受控 CONNECT／tracker／逐塊串流、
 SC-04 的實際 UDP 封包／採樣時鐘及 producer → localClash 消費測試。
 正式 router／真實長時間串流、實際 HTTP/3、CI-01 的完整包裝／UPX／rolling 仍需要獨立證據。
 consumer suite 使用 Python 3.12+（CI 使用 3.14），以固定 commit 的 archive 驗證，
-其 reference SHA 由候選 `Tests/commands.json` 擁有；不操作既有 localClash checkout。
+其 reference SHA 由 `Tests/commands.json` 擁有；不操作既有 localClash checkout。
 預設從 GitHub 取得該 commit；可明確設定 `MIHOMO_LOCALCLASH_SOURCE` 匯入本機物件。
 網路／匯入失敗會終止 suite，沒有替代來源重試。Go 版本、來源 tree、fixture hash、
 實際消費命令與結果保存於 suite 的 `localclash/report.json`；這不是 router 驗收。
@@ -178,4 +196,5 @@ status／meaning，保留 reference_commit 作為初始遷移的歷史來源。�
 抄進 lock 就宣稱驗收完成。尚未通過的項目繼續明示，採用決定與測試結果分開。
 
 發布、推送、安裝及切換 localClash runtime 是另外的操作，不由 pin 更新隱含授權。
-目前已初始化為本地 Git repository，初始分支為 main；尚未設定遠端或啟用兩份 workflow。
+目前使用 main checkout，origin 已設定。workflow 由根目錄維護；本輪本機修改及驗證
+不等於已推送、執行 hosted CI 或完成公開發布。

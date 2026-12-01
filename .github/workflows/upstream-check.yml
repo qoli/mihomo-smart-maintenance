@@ -19,9 +19,10 @@ jobs:
       - name: Resolve and compare the direct upstream
         run: |
           mkdir -p .runtime
-          python3 Scripts/maintain.py fetch > .runtime/upstream.json
+          smart_profile=$(python3 -c 'import json; print(json.load(open("Distribution/plan.json"))["source_profile"])')
+          python3 Scripts/maintain.py --root "$smart_profile" fetch > .runtime/upstream.json
           smart_candidate_sha=$(python3 -c 'import json; print(json.load(open(".runtime/upstream.json"))["head"])')
-          python3 Scripts/maintain.py compare --commit "$smart_candidate_sha" --output .runtime/upstream-review
+          python3 Scripts/maintain.py --root "$smart_profile" compare --commit "$smart_candidate_sha" --output .runtime/upstream-review
       - uses: actions/upload-artifact@v4
         if: always()
         with:

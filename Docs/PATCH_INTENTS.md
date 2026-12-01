@@ -14,10 +14,10 @@
 
 ## 閱讀與責任
 
-root 的 [series](../Patches/Mihomo/series) 有 14 份凍結歷史 Patch，負責舊 fork Go tree 的重現；
-[alpha series](../Candidates/alpha/Patches/Mihomo/series) 現有 14 份新版候選 Patch，負責獨立候選。
-這是兩個維護範圍，不是 28 份同時套用。以下 H／A 是文件中的身分，數字沿用各自檔名；
-套用順序仍只由各自 series 決定。兩份同號 Patch 不必承擔相同責任。
+root 的 [series](../Patches/Mihomo/series) 是唯一活躍集合，現有 14 份 Alpha 適配 Patch。
+初始 14 份歷史 Patch 由 Git 固定提交保存，下表 H 項目連至該歷史版本；不再維護第二套活躍 stack。
+以下 H／A 是文件中的身分，A 沿用 Alpha 適配身分並已移至 root；數字沿用各自檔名。
+兩份同號 Patch 不必承擔相同責任，現行套用順序只由 root series 決定。
 
 原始任務與 Patch 是多對多：T01 產生 H01／H02／H03；T06 同時影響選舉、串流、觀測；
 A07 原先合併數個不同日期的任務，現已拆至 A07、A13 至 A18；
@@ -36,39 +36,39 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 ## 28 個 series 項目的關聯索引
 
 來源 T 編號指向原始任務；適配 M01 只說明 2026-12-01 的候選重建，不替代原始需求。
-契約的正式行為與限制由 [root](../Contracts/contracts.json)／
-[alpha](../Candidates/alpha/Contracts/contracts.json) 各自擁有。
+契約的現行行為與限制由 [root](../Contracts/contracts.json) 擁有；
+[歷史契約](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Contracts/contracts.json) 保留當時重現範圍。
 
 | 身分與精確 Patch 路徑 | 原始任務 | 現有契約 | 新版／歷史對應及意圖說明 |
 |---|---|---|---|
-| [H01：Patches/Mihomo/0001-preserve-active-connections.patch](../Patches/Mihomo/0001-preserve-active-connections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-01 | A07、A08；[連續性](#h01) |
-| [H02：Patches/Mihomo/0002-coordinate-successful-elections.patch](../Patches/Mihomo/0002-coordinate-successful-elections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-02、03 | A07、A09；[成功選舉與分類](#h02) |
-| [H03：Patches/Mihomo/0003-monitor-and-trace-connections.patch](../Patches/Mihomo/0003-monitor-and-trace-connections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-04、05 | A10、A11；[持續觀測](#h03) |
-| [H04：Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](../Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | [T02](PATCH_INTENT_SOURCES.md#t02) | DT-01 | A04；[目的 IP](#h04) |
-| [H05：Patches/Mihomo/0005-recover-stalled-smart-doh.patch](../Patches/Mihomo/0005-recover-stalled-smart-doh.patch) | [T03](PATCH_INTENT_SOURCES.md#t03) | SC-06 | A12；[同筆 DoH](#h05) |
-| [H06：Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | [T04](PATCH_INTENT_SOURCES.md#t04) | SC-07 | A06；[排程存續](#h06) |
-| [H07：Patches/Mihomo/0007-reselect-sustained-slow-video.patch](../Patches/Mihomo/0007-reselect-sustained-slow-video.patch) | [T05](PATCH_INTENT_SOURCES.md#t05)、[T06](PATCH_INTENT_SOURCES.md#t06) 的後續收斂 | SC-04 | A10；[影片證據](#h07) |
-| [H08：Patches/Mihomo/0008-preserve-priority-and-streams.patch](../Patches/Mihomo/0008-preserve-priority-and-streams.patch) | [T06](PATCH_INTENT_SOURCES.md#t06) | SC-01、02、03、04、05 | A07、A08、A10、A13、A14、A15；[優先層回升](#h08) |
-| [H09：Patches/Mihomo/0009-require-udp-capability.patch](../Patches/Mihomo/0009-require-udp-capability.patch) | [T07](PATCH_INTENT_SOURCES.md#t07) | SC-02、04 | A16；[UDP 能力](#h09) |
-| [H10：Patches/Mihomo/0010-separate-tcp-udp-elections.patch](../Patches/Mihomo/0010-separate-tcp-udp-elections.patch) | [T08](PATCH_INTENT_SOURCES.md#t08) | SC-02 | A17；[協定隔離](#h10) |
-| [H11：Patches/Mihomo/0011-budget-udp-candidate-dials.patch](../Patches/Mihomo/0011-budget-udp-candidate-dials.patch) | [T09](PATCH_INTENT_SOURCES.md#t09) | SC-02、03 | A14；[UDP 時間](#h11) |
-| [H12：Patches/Mihomo/0012-isolate-destination-families.patch](../Patches/Mihomo/0012-isolate-destination-families.patch) | [T10](PATCH_INTENT_SOURCES.md#t10) | SC-02 | A18；[地址家族](#h12) |
-| [H13：Patches/Mihomo/0013-veto-unanswered-udp-exits.patch](../Patches/Mihomo/0013-veto-unanswered-udp-exits.patch) | [T11](PATCH_INTENT_SOURCES.md#t11) | SC-02、04、05 | A10；[UDP 否決](#h13) |
-| [H14：Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch](../Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch) | [T12](PATCH_INTENT_SOURCES.md#t12) | SC-02、03、04、05 | A10 與 A07 整合；[交付前重選](#h14) |
-| [A04：Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](../Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | T02、[M01](PATCH_INTENT_SOURCES.md#m01) | DT-01 | H04；[候選差異](#a04) |
-| [A06：Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | T04、M01 | SC-07 | H06；[候選差異](#a06) |
-| [A07：Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch](../Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch) | T01、T06、M01 | SC-01、02、03 | H01、02、08；[成功選舉核心](#a07) |
-| [A13：Candidates/alpha/Patches/Mihomo/0013-preserve-video-winner-scope.patch](../Candidates/alpha/Patches/Mihomo/0013-preserve-video-winner-scope.patch) | T05、T06、[M02](PATCH_INTENT_SOURCES.md#m02) | SC-01、02、04 | 一般 key／ASN 跟隨上游，僅保留[影片範圍](#a13) |
-| [A14：Candidates/alpha/Patches/Mihomo/0014-preserve-request-dial-budget.patch](../Candidates/alpha/Patches/Mihomo/0014-preserve-request-dial-budget.patch) | T01、T06、T09、M01 | SC-02、03 | H02、08、11；[原請求預算與錯誤](#a14) |
-| [A15：Candidates/alpha/Patches/Mihomo/0015-reconsider-recovered-priority.patch](../Candidates/alpha/Patches/Mihomo/0015-reconsider-recovered-priority.patch) | T06、M01 | SC-02、03 | H08；[倍率回升](#a15) |
-| [A16：Candidates/alpha/Patches/Mihomo/0016-require-udp-capability.patch](../Candidates/alpha/Patches/Mihomo/0016-require-udp-capability.patch) | T07、M01 | SC-02 | H09；[UDP 能力](#a16) |
-| [A17：Candidates/alpha/Patches/Mihomo/0017-separate-transport-elections.patch](../Candidates/alpha/Patches/Mihomo/0017-separate-transport-elections.patch) | T08、M01 | SC-02 | H10；[進行中協定隔離](#a17) |
-| [A18：Candidates/alpha/Patches/Mihomo/0018-isolate-destination-family-elections.patch](../Candidates/alpha/Patches/Mihomo/0018-isolate-destination-family-elections.patch) | T10、M01 | SC-02 | H12；[進行中地址家族隔離](#a18) |
-| [A08：Candidates/alpha/Patches/Mihomo/0008-retain-active-streams.patch](../Candidates/alpha/Patches/Mihomo/0008-retain-active-streams.patch) | T01、T06、M01 | SC-01 | H01、08；[候選差異](#a08) |
-| [A09：Candidates/alpha/Patches/Mihomo/0009-preserve-root-probe-policy.patch](../Candidates/alpha/Patches/Mihomo/0009-preserve-root-probe-policy.patch) | T01、M01 | SC-03 | H02；[候選差異](#a09) |
-| [A10：Candidates/alpha/Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch](../Candidates/alpha/Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch) | T01、T05、T06、T11、T12、M01 | SC-01、02、03、04、05 | H03、07、08、13、14；[候選差異](#a10) |
-| [A11：Candidates/alpha/Patches/Mihomo/0011-observe-connection-phases.patch](../Candidates/alpha/Patches/Mihomo/0011-observe-connection-phases.patch) | T01、M01 | SC-05 | H03；[候選差異](#a11) |
-| [A12：Candidates/alpha/Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch](../Candidates/alpha/Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | T03、M01 | SC-03、05、06 | H05；[候選差異](#a12) |
+| [H01：Patches/Mihomo/0001-preserve-active-connections.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0001-preserve-active-connections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-01 | A07、A08；[連續性](#h01) |
+| [H02：Patches/Mihomo/0002-coordinate-successful-elections.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0002-coordinate-successful-elections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-02、03 | A07、A09；[成功選舉與分類](#h02) |
+| [H03：Patches/Mihomo/0003-monitor-and-trace-connections.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0003-monitor-and-trace-connections.patch) | [T01](PATCH_INTENT_SOURCES.md#t01) | SC-04、05 | A10、A11；[持續觀測](#h03) |
+| [H04：Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | [T02](PATCH_INTENT_SOURCES.md#t02) | DT-01 | A04；[目的 IP](#h04) |
+| [H05：Patches/Mihomo/0005-recover-stalled-smart-doh.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0005-recover-stalled-smart-doh.patch) | [T03](PATCH_INTENT_SOURCES.md#t03) | SC-06 | A12；[同筆 DoH](#h05) |
+| [H06：Patches/Mihomo/0006-keep-model-updates-scheduled.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | [T04](PATCH_INTENT_SOURCES.md#t04) | SC-07 | A06；[排程存續](#h06) |
+| [H07：Patches/Mihomo/0007-reselect-sustained-slow-video.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0007-reselect-sustained-slow-video.patch) | [T05](PATCH_INTENT_SOURCES.md#t05)、[T06](PATCH_INTENT_SOURCES.md#t06) 的後續收斂 | SC-04 | A10；[影片證據](#h07) |
+| [H08：Patches/Mihomo/0008-preserve-priority-and-streams.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0008-preserve-priority-and-streams.patch) | [T06](PATCH_INTENT_SOURCES.md#t06) | SC-01、02、03、04、05 | A07、A08、A10、A13、A14、A15；[優先層回升](#h08) |
+| [H09：Patches/Mihomo/0009-require-udp-capability.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0009-require-udp-capability.patch) | [T07](PATCH_INTENT_SOURCES.md#t07) | SC-02、04 | A16；[UDP 能力](#h09) |
+| [H10：Patches/Mihomo/0010-separate-tcp-udp-elections.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0010-separate-tcp-udp-elections.patch) | [T08](PATCH_INTENT_SOURCES.md#t08) | SC-02 | A17；[協定隔離](#h10) |
+| [H11：Patches/Mihomo/0011-budget-udp-candidate-dials.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0011-budget-udp-candidate-dials.patch) | [T09](PATCH_INTENT_SOURCES.md#t09) | SC-02、03 | A14；[UDP 時間](#h11) |
+| [H12：Patches/Mihomo/0012-isolate-destination-families.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0012-isolate-destination-families.patch) | [T10](PATCH_INTENT_SOURCES.md#t10) | SC-02 | A18；[地址家族](#h12) |
+| [H13：Patches/Mihomo/0013-veto-unanswered-udp-exits.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0013-veto-unanswered-udp-exits.patch) | [T11](PATCH_INTENT_SOURCES.md#t11) | SC-02、04、05 | A10；[UDP 否決](#h13) |
+| [H14：Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch) | [T12](PATCH_INTENT_SOURCES.md#t12) | SC-02、03、04、05 | A10 與 A07 整合；[交付前重選](#h14) |
+| [A04：Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](../Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | T02、[M01](PATCH_INTENT_SOURCES.md#m01) | DT-01 | H04；[候選差異](#a04) |
+| [A06：Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | T04、M01 | SC-07 | H06；[候選差異](#a06) |
+| [A07：Patches/Mihomo/0007-coordinate-successful-elections.patch](../Patches/Mihomo/0007-coordinate-successful-elections.patch) | T01、T06、M01 | SC-01、02、03 | H01、02、08；[成功選舉核心](#a07) |
+| [A13：Patches/Mihomo/0013-preserve-video-winner-scope.patch](../Patches/Mihomo/0013-preserve-video-winner-scope.patch) | T05、T06、[M02](PATCH_INTENT_SOURCES.md#m02) | SC-01、02、04 | 一般 key／ASN 跟隨上游，僅保留[影片範圍](#a13) |
+| [A14：Patches/Mihomo/0014-preserve-request-dial-budget.patch](../Patches/Mihomo/0014-preserve-request-dial-budget.patch) | T01、T06、T09、M01 | SC-02、03 | H02、08、11；[原請求預算與錯誤](#a14) |
+| [A15：Patches/Mihomo/0015-reconsider-recovered-priority.patch](../Patches/Mihomo/0015-reconsider-recovered-priority.patch) | T06、M01 | SC-02、03 | H08；[倍率回升](#a15) |
+| [A16：Patches/Mihomo/0016-require-udp-capability.patch](../Patches/Mihomo/0016-require-udp-capability.patch) | T07、M01 | SC-02 | H09；[UDP 能力](#a16) |
+| [A17：Patches/Mihomo/0017-separate-transport-elections.patch](../Patches/Mihomo/0017-separate-transport-elections.patch) | T08、M01 | SC-02 | H10；[進行中協定隔離](#a17) |
+| [A18：Patches/Mihomo/0018-isolate-destination-family-elections.patch](../Patches/Mihomo/0018-isolate-destination-family-elections.patch) | T10、M01 | SC-02 | H12；[進行中地址家族隔離](#a18) |
+| [A08：Patches/Mihomo/0008-retain-active-streams.patch](../Patches/Mihomo/0008-retain-active-streams.patch) | T01、T06、M01 | SC-01 | H01、08；[候選差異](#a08) |
+| [A09：Patches/Mihomo/0009-preserve-root-probe-policy.patch](../Patches/Mihomo/0009-preserve-root-probe-policy.patch) | T01、M01 | SC-03 | H02；[候選差異](#a09) |
+| [A10：Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch](../Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch) | T01、T05、T06、T11、T12、M01 | SC-01、02、03、04、05 | H03、07、08、13、14；[候選差異](#a10) |
+| [A11：Patches/Mihomo/0011-observe-connection-phases.patch](../Patches/Mihomo/0011-observe-connection-phases.patch) | T01、M01 | SC-05 | H03；[候選差異](#a11) |
+| [A12：Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch](../Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | T03、M01 | SC-03、05、06 | H05；[候選差異](#a12) |
 
 ## 歷史責任的設計邊界
 

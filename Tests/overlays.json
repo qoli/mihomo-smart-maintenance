@@ -4,8 +4,20 @@
     "destination": "adapter/outboundgroup/smart_active_monitor_test.go"
   },
   {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_consumer_test.go",
+    "destination": "adapter/outboundgroup/smart_consumer_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_contract_helpers_test.go",
+    "destination": "adapter/outboundgroup/smart_contract_helpers_test.go"
+  },
+  {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_dial_test.go",
     "destination": "adapter/outboundgroup/smart_dial_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_election_test.go",
+    "destination": "adapter/outboundgroup/smart_election_test.go"
   },
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_observability_test.go",
@@ -18,6 +30,10 @@
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_selection_test.go",
     "destination": "adapter/outboundgroup/smart_selection_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_stream_test.go",
+    "destination": "adapter/outboundgroup/smart_stream_test.go"
   },
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_udp_no_response_test.go",
@@ -36,7 +52,33 @@
     "destination": "component/updater/update_lgbm_test.go"
   },
   {
+    "source": "Tests/Contracts/dns/doh_contract_exports_test.go",
+    "destination": "dns/doh_contract_exports_test.go"
+  },
+  {
+    "source": "Tests/Contracts/dns/doh_smart_reply_test.go",
+    "destination": "dns/doh_smart_reply_test.go"
+  },
+  {
+    "source": "Tests/Contracts/dns/doh_smart_test.go",
+    "destination": "dns/doh_smart_test.go"
+  },
+  {
+    "source": "Tests/Contracts/testdata/maintenance/localclash_consumer_test.go",
+    "destination": "testdata/maintenance/localclash_consumer_test.go",
+    "kind": "fixture"
+  },
+  {
+    "source": "Tests/Contracts/testdata/maintenance/run_localclash_consumer.py",
+    "destination": "testdata/maintenance/run_localclash_consumer.py",
+    "kind": "fixture"
+  },
+  {
     "source": "Tests/Contracts/tunnel/tcp_destination_test.go",
     "destination": "tunnel/tcp_destination_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_target_policy_test.go",
+    "destination": "adapter/outboundgroup/smart_target_policy_test.go"
   }
 ]

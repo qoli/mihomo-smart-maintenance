@@ -38,6 +38,10 @@ func TestTCPPreservesDNSMappedDestination(t *testing.T) {
 	}{
 		{"mapped_ipv4", C.DNSMapping, "203.0.113.7", "203.0.113.7:443"},
 		{"mapped_ipv6", C.DNSMapping, "2001:db8::7", "[2001:db8::7]:443"},
+		{"hosts_ipv4", C.DNSHosts, "203.0.113.8", "203.0.113.8:443"},
+		{"hosts_ipv6", C.DNSHosts, "2001:db8::8", "[2001:db8::8]:443"},
+		{"mapped_without_ip", C.DNSMapping, "", "api.example.test:443"},
+		{"hosts_without_ip", C.DNSHosts, "", "api.example.test:443"},
 		{"explicit_domain", C.DNSNormal, "203.0.113.7", "api.example.test:443"},
 		{"fake_ip_domain", C.DNSFakeIP, "198.18.0.7", "api.example.test:443"},
 	} {
@@ -82,9 +86,13 @@ func TestTCPPreservesDNSMappedDestination(t *testing.T) {
 			defer proxy.Close()
 			tunnel.UpdateProxies(map[string]C.Proxy{"test-egress": adapter.NewProxy(proxy)}, nil)
 			tunnel.UpdateRules([]C.Rule{RC.NewDomain("api.example.test", "test-egress")}, nil, nil)
+			var destinationIP netip.Addr
+			if tc.ip != "" {
+				destinationIP = netip.MustParseAddr(tc.ip)
+			}
 			metadata := &C.Metadata{
 				NetWork: C.TCP, Type: C.INNER, DNSMode: tc.dnsMode,
-				Host: "api.example.test", DstIP: netip.MustParseAddr(tc.ip), DstPort: 443,
+				Host: "api.example.test", DstIP: destinationIP, DstPort: 443,
 			}
 			client, inbound := net.Pipe()
 			defer client.Close()

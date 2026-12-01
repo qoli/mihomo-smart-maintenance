@@ -32,8 +32,7 @@ func TestSmartUDPNoResponseDeniesNextExitWithoutClosingFlow(t *testing.T) {
 	for _, host := range []string{"www.youtube.com", "rr1---sn-test.googlevideo.com"} {
 		t.Run(host, func(t *testing.T) {
 			smart.InitCache()
-			s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart,
-				EmptyFallback: smartVideoTestProxy{name: "REJECT"}}), store: &smart.Store{}}
+			s := newSmartContract(t)
 			silent := smartNoResponseTestProxy(t, "silent")
 			working := smartNoResponseTestProxy(t, "working")
 			s.providerProxies = []C.Proxy{silent, working}
@@ -184,7 +183,7 @@ func TestSmartUDPNoResponseKeepsManualAndInternalTraffic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			smart.InitCache()
-			s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+			s := newSmartContract(t)
 			proxy := smartVideoTestProxy{name: "node", udp: true}
 			if tc.pin {
 				s.ForceSet(proxy.Name())
@@ -206,7 +205,7 @@ func TestSmartUDPNoResponseKeepsManualAndInternalTraffic(t *testing.T) {
 
 func TestSmartUDPNoResponseReselectsExitDeniedDuringDial(t *testing.T) {
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	started := make(chan struct{})
 	release := make(chan struct{})
 	pending := &smartMonitorTestPacketConn{}
@@ -225,7 +224,7 @@ func TestSmartUDPNoResponseReselectsExitDeniedDuringDial(t *testing.T) {
 	working := smartNoResponseTestProxy(t, "working")
 	s.providerProxies = []C.Proxy{silent, working}
 	metadata := &C.Metadata{NetWork: C.UDP, Type: C.TUN, Host: "www.youtube.com", DstPort: 443, SmartTarget: "youtube"}
-	s.selectProxies(metadata, s.GetProxies(false))
+	s.selectProxiesWithState(metadata, s.GetProxies(false), smartSelectionOptions{})
 	s.storeDialWinner(metadata, "", silent, nil)
 	cacheTarget, cacheASN := smartWinnerCacheScope(metadata, "")
 	t.Cleanup(func() { s.store.DeleteUnwrapResult(s.Name(), s.configName, cacheTarget, cacheASN, nil) })

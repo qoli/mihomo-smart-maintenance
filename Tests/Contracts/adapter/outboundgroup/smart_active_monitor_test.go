@@ -74,7 +74,7 @@ func TestSmartMonitoredConnDistinguishesSlowAndHealthyTransfer(t *testing.T) {
 
 func TestSmartOrdinaryTLSLowThroughputKeepsTrackerAndWinner(t *testing.T) {
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	proxy := smartVideoTestProxy{name: "working"}
 	metadata := C.Metadata{NetWork: C.TCP, Type: C.TUN, DstPort: 443, WildcardTarget: "*.example.com", SmartTarget: "stream"}
 	s.storeDialWinner(&metadata, "", proxy, nil)
@@ -107,7 +107,7 @@ func TestSmartOrdinaryTLSLowThroughputKeepsTrackerAndWinner(t *testing.T) {
 
 func TestSmartSustainedVideoTCPStillClosesDegradedTracker(t *testing.T) {
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	proxy := smartVideoTestProxy{name: "slow-video"}
 	metadata := &C.Metadata{NetWork: C.TCP, Type: C.TUN, DstPort: 443, SmartTarget: "video", WildcardTarget: smartVideoWildcard}
 	s.storeDialWinner(metadata, "", proxy, nil)
@@ -176,43 +176,15 @@ func TestSmartActiveDegradationCooldownIsScopedByNodeAndWildcard(t *testing.T) {
 	}
 }
 
-type smartMonitorTestPacketConn struct {
-	C.PacketConn
-	closed bool
-}
-
-func (pc *smartMonitorTestPacketConn) Close() error               { pc.closed = true; return nil }
-func (*smartMonitorTestPacketConn) Chains() C.Chain               { return nil }
-func (*smartMonitorTestPacketConn) ProviderChains() C.Chain       { return nil }
-func (*smartMonitorTestPacketConn) AppendToChains(C.ProxyAdapter) {}
-func (*smartMonitorTestPacketConn) RemoteDestination() string     { return "" }
-
-type smartVideoTestProxy struct {
-	C.Proxy
-	name   string
-	udp    bool
-	packet *smartMonitorTestPacketConn
-}
-
-func (p smartVideoTestProxy) Name() string                      { return p.name }
-func (p smartVideoTestProxy) SupportUDP() bool                  { return p.udp }
-func (p smartVideoTestProxy) AliveForTestUrl(string) bool       { return true }
-func (p smartVideoTestProxy) LastDelayForTestUrl(string) uint16 { return 10 }
-func (p smartVideoTestProxy) Type() C.AdapterType               { return C.Socks5 }
-func (p smartVideoTestProxy) ListenPacketContext(context.Context, *C.Metadata) (C.PacketConn, error) {
-	return p.packet, nil
-}
-
 func TestSmartSustainedVideoUDPReselectsAndPublishesEvidence(t *testing.T) {
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart,
-		EmptyFallback: smartVideoTestProxy{name: "REJECT"}}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	stalled := smartVideoTestProxy{name: "slow", udp: true}
 	working := smartVideoTestProxy{name: "working", udp: true, packet: &smartMonitorTestPacketConn{}}
 	httpOnly := smartVideoTestProxy{name: "tcp-only"}
 	s.GroupBase.providerProxies = []C.Proxy{stalled, working, httpOnly}
 	metadata := &C.Metadata{NetWork: C.UDP, Type: C.TUN, DstPort: 443, SniffHost: "rr5---sn-test.googlevideo.com", SmartTarget: "GeoSite [youtube]"}
-	s.selectProxies(metadata, s.GetProxies(false))
+	s.selectProxiesWithState(metadata, s.GetProxies(false), smartSelectionOptions{})
 	if metadata.WildcardTarget != smartVideoWildcard {
 		t.Fatalf("sniffed CDN host selected %q", metadata.WildcardTarget)
 	}

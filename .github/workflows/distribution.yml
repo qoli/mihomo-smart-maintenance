@@ -1,0 +1,177 @@
+name: Prepare pinned Smart distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_version:
+        description: 'Optional semver for native packages; blank uses the deterministic candidate version'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  SKIP_CONCURRENT_TEST: '0'
+  SKIP_INTEROP_TEST: '0'
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+      profile: ${{ steps.matrix.outputs.profile }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python3 -m unittest discover -s Tests -p 'test_*.py' -v
+      - run: python3 Scripts/distribute.py verify
+      - id: matrix
+        run: |
+          mkdir -p .runtime
+          python3 Scripts/distribute.py matrix > .runtime/matrix.json
+          python3 - <<'PYPROFILE'
+          import json, os
+          matrix = json.load(open('.runtime/matrix.json'))
+          profile = json.load(open('Distribution/plan.json'))['source_profile']
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print('value=' + json.dumps(matrix, separators=(',', ':')), file=output)
+              print('profile=' + profile, file=output)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              print('SMART_PROFILE=' + profile, file=output)
+          PYPROFILE
+      - name: Install the checksum-pinned default SDK
+        run: |
+          python3 Scripts/distribute.py tool --output .runtime/tool > .runtime/go.json
+          python3 -c 'import json, os, pathlib; print(pathlib.Path(json.load(open(".runtime/go.json"))["executable_path"]).parent, file=open(os.environ["GITHUB_PATH"], "a"))'
+      - run: python3 Scripts/maintain.py --root "$SMART_PROFILE" fetch
+      - id: replay
+        run: python3 Scripts/maintain.py --root "$SMART_PROFILE" replay --output .runtime/gate
+      - name: Full suite
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' }}
+        run: python3 Scripts/maintain.py --root "$SMART_PROFILE" test --workspace .runtime/gate --suite full-native
+      - name: Full gVisor suite
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' }}
+        run: python3 Scripts/maintain.py --root "$SMART_PROFILE" test --workspace .runtime/gate --suite full-gvisor
+      - name: Race contracts
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' }}
+        run: python3 Scripts/maintain.py --root "$SMART_PROFILE" test --workspace .runtime/gate --suite race
+      - name: Real localClash consumer
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' }}
+        run: python3 Scripts/maintain.py --root "$SMART_PROFILE" test --workspace .runtime/gate --suite consumer
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: distribution-gate
+          include-hidden-files: true
+          path: |
+            .runtime/gate/report.json
+            .runtime/gate/tests-*/report.json
+            .runtime/gate/tests-*/*.log
+            .runtime/gate/tests-*/localclash/report.json
+            .runtime/gate/tests-*/localclash/consumer.log
+          if-no-files-found: error
+
+  build:
+    needs: gate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.gate.outputs.matrix) }}
+    env:
+      SMART_TARGET: ${{ matrix.id }}
+      SMART_PROFILE: ${{ needs.gate.outputs.profile }}
+      SMART_PACKAGE_VERSION: ${{ inputs.package_version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Package inspection and cross execution tools
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools qemu-user
+      - run: python3 Scripts/maintain.py --root "$SMART_PROFILE" fetch
+      - run: python3 Scripts/maintain.py --root "$SMART_PROFILE" replay --output .runtime/replay
+      - name: Build and package exactly one matrix target
+        run: |
+          smart_package_args=()
+          if [ -n "$SMART_PACKAGE_VERSION" ]; then smart_package_args+=(--package-version "$SMART_PACKAGE_VERSION"); fi
+          python3 Scripts/distribute.py build --workspace .runtime/replay --target "$SMART_TARGET" --output .runtime/build "${smart_package_args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: target-${{ matrix.id }}
+          include-hidden-files: true
+          path: |
+            .runtime/build/report.json
+            .runtime/build/command-*.log
+            .runtime/build/*.gz
+            .runtime/build/*.zip
+            .runtime/build/*.deb
+            .runtime/build/*.rpm
+            .runtime/build/*.pkg.tar.zst
+            .runtime/build/checksums.txt
+          if-no-files-found: error
+
+  source:
+    needs: gate
+    runs-on: ubuntu-latest
+    env:
+      SMART_PROFILE: ${{ needs.gate.outputs.profile }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python3 Scripts/maintain.py --root "$SMART_PROFILE" fetch
+      - run: python3 Scripts/maintain.py --root "$SMART_PROFILE" replay --output .runtime/replay
+      - run: python3 Scripts/distribute.py source --workspace .runtime/replay --output .runtime/source
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: corresponding-source
+          include-hidden-files: true
+          path: |
+            .runtime/source/report.json
+            .runtime/source/command-*.log
+            .runtime/source/source.tar.gz
+            .runtime/source/vendor.tar.gz
+            .runtime/source/toolchain.tar.gz
+            .runtime/source/checksums.txt
+          if-no-files-found: error
+
+  assemble:
+    needs: [gate, build, source]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: target-*
+          path: .runtime/reports
+      - uses: actions/download-artifact@v4
+        with:
+          name: corresponding-source
+          path: .runtime/reports/source
+      - name: Require the entire matrix and corresponding source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          reports = sorted(Path('.runtime/reports').glob('*/report.json'))
+          args = ['python3', 'Scripts/distribute.py', 'assemble', '--complete', '--output', '.runtime/distribution']
+          for report in reports:
+              args += ['--report', str(report)]
+          subprocess.run(args, check=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: complete-smart-distribution
+          include-hidden-files: true
+          path: .runtime/distribution/
+          if-no-files-found: error

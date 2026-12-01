@@ -25,8 +25,7 @@ func (p smartUDPReadyTestProxy) SupportUDP() bool { return p.ready.Load() }
 func newSmartUDPReselectionTest(t *testing.T) (*Smart, *C.Metadata) {
 	t.Helper()
 	smart.InitCache()
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart,
-		EmptyFallback: smartVideoTestProxy{name: "REJECT"}}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	metadata := &C.Metadata{NetWork: C.UDP, Type: C.TUN, Host: "grok.com", DstPort: 443, SmartTarget: "GeoSite [category-ai-!cn]"}
 	metadata.WildcardTarget = smart.GetEffectiveTarget(metadata.Host, "")
 	t.Cleanup(func() {

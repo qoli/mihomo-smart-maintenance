@@ -6,14 +6,15 @@
 建議保留目前候選的必要行為，優先縮小選舉策略分歧，對影片自動處置及 DoH 備援設定具體的
 驗收責任。沒有足夠證據支持現在直接刪除某一整份候選 Patch；也沒有理由把歷史 commit 的
 形狀永久搬進新維護線。本報告原先評估 8 份候選及 14 份歷史 Patch；其後已按意圖拆分
-0007，現行候選有 14 份。下表分數與改動量保留原審查基準，不能直接套到每一份拆出 Patch。
+0007，現行有 14 份，第四階段已移至 root 作唯一活躍來源。下表分數與改動量保留原審查基準，
+不能直接套到每一份拆出 Patch；來源採用不改寫下文的歷史測試結果。
 
 ## 審查範圍與評分
 
-目前執行範圍以候選的 [lock](../Candidates/alpha/Upstream.lock.json)、
-[series](../Candidates/alpha/Patches/Mihomo/series)、
-[registry](../Candidates/alpha/Patches/registry.json) 及
-[contracts](../Candidates/alpha/Contracts/contracts.json) 為準。
+目前執行範圍以 root 的 [lock](../Upstream.lock.json)、
+[series](../Patches/Mihomo/series)、
+[registry](../Patches/registry.json) 及
+[contracts](../Contracts/contracts.json) 為準。
 原審查透過 [GitHub Alpha 分支介面](https://api.github.com/repos/vernesong/mihomo/branches/Alpha)
 核對，遠端 head 與候選 pin 相同。以下上游連結固定至這次核對的來源，不另立 pin 表。
 MetaCubeX 是傳遞上游，本輪沒有另行合併 Meta。
@@ -26,9 +27,10 @@ MetaCubeX 是傳遞上游，本輪沒有另行合併 Meta。
 | 留存，0–10 | 在目前直接上游與證據下，未來同步時繼續承擔這份差異的建議強度。8–10：保留；5–7：條件保留、優先縮小或驗證；0–4：優先退役或替代。分數不自動授權改變契約。 |
 | 維護成本，1–5 | 由修改位置、共享狀態、上游策略分歧及資源生命週期判斷。5 最高。行數只是輔助，並非評分公式。 |
 
-`A` 表示候選 Patch，`H` 表示歷史 Patch，數字沿用檔名。兩份 series 的相同數字不表示同一份實作。
+`A` 表示 Alpha 適配 Patch（現已在 root），`H` 表示歷史 Patch，數字沿用檔名。
+兩份 series 的相同數字不表示同一份實作。
 歷史表的留存分數針對「責任是否延續到新版」，不是建議將舊檔再套用到 Alpha。
-歷史 14 份仍負責 root 基準重現；在該責任有效期間應維持凍結。
+歷史 14 份由 Git 保存當時重現基準，不再作為第二套活躍輸入維護。
 
 ## 0007 拆分後的使用方式
 
@@ -126,7 +128,7 @@ winner 合併。localClash 的來源設定預設啟用 prefer-asn，該判定與
 統計改用上游 target，可能需要重新累積。它可能改變依賴同出口假設的工作負載，尚無實際
 Pinterest／跨協定產品對照。原始任務要求穩定與串流保留，不能單憑未找到「必須共用」的
 prompt 就把兩套政策宣告等價。M02 已記錄使用者對上述具體方案的接受；本次按此決定更新
-候選 Patch、契約、manifest 與 expected tree，root 歷史基準維持凍結。
+候選 Patch、契約、manifest 與 expected tree；該次 M02 採用尚未改 root 歷史基準。
 
 ### 正式來源與新契約
 
@@ -168,14 +170,14 @@ router、實際服務、長時間串流、HTTP/3 與分發仍待第四階段，�
 
 | Patch | 價值 | 留存 | 成本 | 改動量 | 建議 |
 |---|---:|---:|---:|---:|---|
-| [A04：保留 DNS 映射目的 IP](../Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | 10 | **10** | 1 | +3 / −1 | 必留，優先爭取上游等價修正。 |
-| [A06：模型更新排程](../Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | 8 | **9** | 1 | +25 / −21 | 必留，範圍小且退出條件明確。 |
+| [A04：保留 DNS 映射目的 IP](../Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | 10 | **10** | 1 | +3 / −1 | 必留，優先爭取上游等價修正。 |
+| [A06：模型更新排程](../Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | 8 | **9** | 1 | +25 / −21 | 必留，範圍小且退出條件明確。 |
 | [A07：拆分前成功選舉與快取](PATCH_SPLIT_0007.md) | 10 | **8** | 5 | +931 / −351 | 保留正確性責任，將舊策略與選舉協調分開審查。 |
-| [A08：既有串流保留](../Candidates/alpha/Patches/Mihomo/0008-retain-active-streams.patch) | 10 | **9** | 2 | +12 / −40 | 必留，未來可縮小已無 production caller 的整合部分。 |
-| [A09：根路徑探測政策](../Candidates/alpha/Patches/Mihomo/0009-preserve-root-probe-policy.patch) | 7 | **7** | 1 | +10 / −10 | 保留現有政策；它是策略差異，不是通用 HTTP 正確性修補。 |
-| [A10：觀測與限定範圍冷卻](../Candidates/alpha/Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch) | 8 | **6** | 5 | +702 / −41 | 條件保留；影片自動關閉是優先驗證／取捨的部分。 |
-| [A11：連線分階段診斷](../Candidates/alpha/Patches/Mihomo/0011-observe-connection-phases.patch) | 7 | **8** | 2 | +124 / −6 | 保留薄整合，持續使用上游 callback 與 relay 能力。 |
-| [A12：同筆 DoH 備援](../Candidates/alpha/Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | 9 | **7** | 5 | +513 / −25 | 有明確收益，保留並補實際出口與資源生命週期驗收。 |
+| [A08：既有串流保留](../Patches/Mihomo/0008-retain-active-streams.patch) | 10 | **9** | 2 | +12 / −40 | 必留，未來可縮小已無 production caller 的整合部分。 |
+| [A09：根路徑探測政策](../Patches/Mihomo/0009-preserve-root-probe-policy.patch) | 7 | **7** | 1 | +10 / −10 | 保留現有政策；它是策略差異，不是通用 HTTP 正確性修補。 |
+| [A10：觀測與限定範圍冷卻](../Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch) | 8 | **6** | 5 | +702 / −41 | 條件保留；影片自動關閉是優先驗證／取捨的部分。 |
+| [A11：連線分階段診斷](../Patches/Mihomo/0011-observe-connection-phases.patch) | 7 | **8** | 2 | +124 / −6 | 保留薄整合，持續使用上游 callback 與 relay 能力。 |
+| [A12：同筆 DoH 備援](../Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | 9 | **7** | 5 | +513 / −25 | 有明確收益，保留並補實際出口與資源生命週期驗收。 |
 
 ### A04：少量差異，修補實際目的地語意
 
@@ -185,7 +187,7 @@ router、實際服務、長時間串流、HTTP/3 與分發仍待第四階段，�
 上游的 [TCP 撥號入口](https://github.com/vernesong/mihomo/blob/d7c67333617e162f698a1339bb0b7fc9aa7547d6/tunnel/tunnel.go#L573)
 尚未等價提供此行為。
 
-[契約測試](../Candidates/alpha/Tests/Contracts/tunnel/tcp_destination_test.go) 經實際 tunnel、
+[契約測試](../Tests/Contracts/tunnel/tcp_destination_test.go) 經實際 tunnel、
 域名規則及 SOCKS wire 核對 IPv4／IPv6 的目的地，並保留無 IP、顯式域名與 Fake-IP 對照。
 未改 production code 的同 pin 上游在四個映射／hosts 案例失敗。
 這是本組中收益與成本最清楚的一份；上游採納後保留測試即可退役 Patch。
@@ -196,7 +198,7 @@ router、實際服務、長時間串流、HTTP/3 與分發仍待第四階段，�
 在啟動更新失敗後直接離開 goroutine。此 Patch 只保留原排程下個 tick，沒有新增來源或密集重試。
 既有模型下載／驗證／替換責任仍交給上游，沒有另做模型管理器。
 
-[測試](../Candidates/alpha/Tests/Contracts/component/updater/update_lgbm_test.go) 涵蓋短回應與無效模型，
+[測試](../Tests/Contracts/component/updater/update_lgbm_test.go) 涵蓋短回應與無效模型，
 核對舊檔案、已載入模型預測、下個 tick 與有效模型替換。前置對照保留原 return，
 只抽出可注入 tick 的測試入口，所以不能稱為完全未改 source 的對照。
 留存不代表已驗證所有檔案錯誤；取得模型時間失敗等其他 return 仍在範圍之外。
@@ -236,11 +238,11 @@ router、實際服務、長時間串流、HTTP/3 與分發仍待第四階段，�
 `DialContext`、loopback CONNECT、出口 chain 與 echo；不綁新 winner 型別或 ASN 別名。
 這支持兩項目的仍有缺口，不證明其他 0007 責任都已完成上游對照，也不是正式出口驗收。
 
-證據包括 [並發選舉](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_election_test.go)、
-[協定／預算／倍率](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_selection_test.go)、
-[地址家族](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_selection_family_test.go)、
-[撥號期限](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_dial_test.go) 及
-[快取身分](../Candidates/alpha/Tests/Contracts/component/smart/unwrap_cache_test.go)。
+證據包括 [並發選舉](../Tests/Contracts/adapter/outboundgroup/smart_election_test.go)、
+[協定／預算／倍率](../Tests/Contracts/adapter/outboundgroup/smart_selection_test.go)、
+[地址家族](../Tests/Contracts/adapter/outboundgroup/smart_selection_family_test.go)、
+[撥號期限](../Tests/Contracts/adapter/outboundgroup/smart_dial_test.go) 及
+[快取身分](../Tests/Contracts/component/smart/unwrap_cache_test.go)。
 部分是 private interface 的精確回歸，不代表已逐項在原版上游完成等價 A/B 或效能比較。
 
 ### A08：保留已有連線，是與換線策略分開的產品責任
@@ -249,7 +251,7 @@ router、實際服務、長時間串流、HTTP/3 與分發仍待第四階段，�
 A07 已移除成功選舉時的關閉；A08 另外保護清理路徑，兩者一起構成 SC-01。
 明確手動封鎖及已確認的單一影片 tracker 處置，仍有各自語意。
 
-[逐塊串流測試](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_stream_test.go)
+[逐塊串流測試](../Tests/Contracts/adapter/outboundgroup/smart_stream_test.go)
 使用實際 CONNECT／tracker／echo，原版上游對照可重現連線被關閉。
 但目前 A07 已讓 `recordSiteKey` 不再有 production caller，測試仍直接呼叫此 helper；
 該段修改的價值主要是保護未來重新接線，不能算成目前另一條正在執行的修復。
@@ -263,7 +265,7 @@ A07 已移除成功選舉時的關閉；A08 另外保護清理路徑，兩者一
 
 上游 [ProbeURL／ClassifyResponse](https://github.com/vernesong/mihomo/blob/d7c67333617e162f698a1339bb0b7fc9aa7547d6/component/smart/response.go)
 改用 robots 路徑及回應內容分類，本候選不採用該政策。
-[入口測試](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_stream_test.go)
+[入口測試](../Tests/Contracts/adapter/outboundgroup/smart_stream_test.go)
 會核對送給 prober 的 URL、回傳狀態與取消；prober 是受控替身，沒有證明真實網站的內容識別效果。
 若上游可選政策已滿足同一斷言，應改用其設定並退役此薄 Patch，避免擴充自有判定清單。
 
@@ -282,10 +284,10 @@ A07 已移除成功選舉時的關閉；A08 另外保護清理路徑，兩者一
 暫停／零下載會重設慢速視窗。這些保護降低誤判面，並沒有把固定門檻變成品質定理。
 單一連線的證據仍會影響同 node／wildcard／協定的後續選擇，這是需要驗收的實際影響範圍。
 
-測試覆蓋 [影片及普通 TLS](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_active_monitor_test.go)、
-[真實 UDP 封包與遲來回包](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_udp_no_response_test.go)、
-[交付前重選](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_udp_reselection_test.go)，
-以及 [producer JSON](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_consumer_test.go)
+測試覆蓋 [影片及普通 TLS](../Tests/Contracts/adapter/outboundgroup/smart_active_monitor_test.go)、
+[真實 UDP 封包與遲來回包](../Tests/Contracts/adapter/outboundgroup/smart_udp_no_response_test.go)、
+[交付前重選](../Tests/Contracts/adapter/outboundgroup/smart_udp_reselection_test.go)，
+以及 [producer JSON](../Tests/Contracts/adapter/outboundgroup/smart_consumer_test.go)
 送入實際 localClash consumer。採樣時鐘由測試推進；JSON 消費不是播放改善或正式池重建的證據。
 移除 monitor hook 的對照會失去 UDP 否決，證明接線有效，不能證明真實出口應被否決。
 
@@ -301,7 +303,7 @@ UDP 冷卻資格及交付前重選。節點池重建、評分聚合及 UI 仍由
 候選沿用上游的 midstream error callback、first-write CloseOnce、TCP loss windows，
 沒有為相同責任再複製 common/net 或 callback。
 
-[測試](../Candidates/alpha/Tests/Contracts/adapter/outboundgroup/smart_observability_test.go)
+[測試](../Tests/Contracts/adapter/outboundgroup/smart_observability_test.go)
 核對 timing、實際 callback log 與 ID；first-write 缺少時保持 unobserved，沒有改寫原 latency 定義。
 relay 解包另有原生 TCP 斷言，尚未涵蓋所有協定快路徑，也沒有量化每連線觀測開銷。
 若上游提供同等事件與關聯資訊，應退役此 Patch 並保留診斷測試。
@@ -312,7 +314,7 @@ relay 解包另有原生 TCP 斷言，尚未涵蓋所有協定快路徑，也沒
 候選可在同筆查詢內得到另一出口的有效答案。這比「換個來源再試」更具體：
 DNS 端點不變，原路仍可贏，只有符合條件的答案才可能替換 HTTP client。
 
-[wire 測試](../Candidates/alpha/Tests/Contracts/dns/doh_smart_test.go) 建立 50 個實際 loopback
+[wire 測試](../Tests/Contracts/dns/doh_smart_test.go) 建立 50 個實際 loopback
 HTTP 代理成員，覆蓋冷／快取 TLS、HTTP/1.1／2、舊並行請求、selector／固定成員變動及取消。
 50 是池成員數，不代表一次競速全部成員。靜默 CONNECT 尚未取得實際 route 時，保留 deadline
 失敗；也未涵蓋 RULES／其他 group 的備援或 HTTP/3 wire。
@@ -334,20 +336,20 @@ HTTP 代理成員，覆蓋冷／快取 TLS、HTTP/1.1／2、舊並行請求、se
 
 | 歷史 Patch | 價值 | 責任留存 | 新版處置與理由 |
 |---|---:|---:|---|
-| [H01：保留既有連線](../Patches/Mihomo/0001-preserve-active-connections.patch) | 10 | 10 | 由 A07 成功選舉及 A08 清理保護承接。舊檔只保留歷史重現用途。 |
-| [H02：成功選舉協調](../Patches/Mihomo/0002-coordinate-successful-elections.patch) | 10 | 9 | 協調／錯誤責任入 A07，探測政策入 A09；後續的快取身分及協定修正必須一起保留。 |
-| [H03：監測與 timing](../Patches/Mihomo/0003-monitor-and-trace-connections.patch) | 7 | 7 | 分入 A10／A11；一般低吞吐自動處罰的早期形狀不復活，既有上游 observer 繼續共用。 |
-| [H04：DNS 映射目的 IP](../Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | 10 | 10 | A04 已縮成單一 TCP 入口差異，去除舊檔尾格式修改。 |
-| [H05：同筆 DoH 恢復](../Patches/Mihomo/0005-recover-stalled-smart-doh.patch) | 9 | 7 | 由 A12 重新適配，新增查詢擁有權與 request copy 修正；不用舊檔取代現版。selector 已有的上游同步實作直接共用。 |
-| [H06：更新排程存續](../Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | 8 | 9 | A06 承接，繼續是小而可獨立退役的修補。 |
-| [H07：影片持續慢速重選](../Patches/Mihomo/0007-reselect-sustained-slow-video.patch) | 7 | 5 | A10 中的影片動作條件保留；機制已驗證，實播收益仍待對照。協定隔離與單一 tracker 範圍不能隨意丟失。 |
-| [H08：倍率與串流](../Patches/Mihomo/0008-preserve-priority-and-streams.patch) | 9 | 7 | 拆至 A07／A08／A10／A13／A14／A15。串流保留很強；倍率算法／key 策略應另評，這份跨多責任的大 commit 不再作日常維護單位。 |
-| [H09：UDP 能力](../Patches/Mihomo/0009-require-udp-capability.patch) | 9 | 10 | A16 保留所有自動候選與 follower 的 UDP 資格；不能因放寬健康條件就選 TCP-only 成員。 |
-| [H10：TCP／UDP 選舉隔離](../Patches/Mihomo/0010-separate-tcp-udp-elections.patch) | 9 | 10 | A17 的等待鍵承接；協定不同不應繼承同一進行中選舉的結果或錯誤。這與是否共用持久 winner 是兩項決策。 |
-| [H11：UDP 撥號預算](../Patches/Mihomo/0011-budget-udp-candidate-dials.patch) | 9 | 9 | A14 承接；原 deadline 內給其他候選機會，不延長請求，不把自行取消誤記成節點失敗。 |
-| [H12：地址家族隔離](../Patches/Mihomo/0012-isolate-destination-families.patch) | 9 | 9 | A18 承接；保留 IPv4／IPv6／域名等待範圍及 mapped IPv4 語意，避免不同解析路徑互相阻塞。 |
-| [H13：UDP 零回包否決](../Patches/Mihomo/0013-veto-unanswered-udp-exits.patch) | 8 | 7 | A10 承接；保留 association 與 TCP winner 是強約束，固定門檻否決則需實際工作負載支持。 |
-| [H14：交付前失效重選](../Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch) | 9 | 9 | A10 承接。只要保留 UDP 冷卻，這項一致性修補就必須保留，否則可能自等未完成 flight 或交付已失效出口。 |
+| [H01：保留既有連線](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0001-preserve-active-connections.patch) | 10 | 10 | 由 A07 成功選舉及 A08 清理保護承接。舊檔只保留歷史重現用途。 |
+| [H02：成功選舉協調](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0002-coordinate-successful-elections.patch) | 10 | 9 | 協調／錯誤責任入 A07，探測政策入 A09；後續的快取身分及協定修正必須一起保留。 |
+| [H03：監測與 timing](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0003-monitor-and-trace-connections.patch) | 7 | 7 | 分入 A10／A11；一般低吞吐自動處罰的早期形狀不復活，既有上游 observer 繼續共用。 |
+| [H04：DNS 映射目的 IP](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | 10 | 10 | A04 已縮成單一 TCP 入口差異，去除舊檔尾格式修改。 |
+| [H05：同筆 DoH 恢復](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0005-recover-stalled-smart-doh.patch) | 9 | 7 | 由 A12 重新適配，新增查詢擁有權與 request copy 修正；不用舊檔取代現版。selector 已有的上游同步實作直接共用。 |
+| [H06：更新排程存續](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | 8 | 9 | A06 承接，繼續是小而可獨立退役的修補。 |
+| [H07：影片持續慢速重選](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0007-reselect-sustained-slow-video.patch) | 7 | 5 | A10 中的影片動作條件保留；機制已驗證，實播收益仍待對照。協定隔離與單一 tracker 範圍不能隨意丟失。 |
+| [H08：倍率與串流](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0008-preserve-priority-and-streams.patch) | 9 | 7 | 拆至 A07／A08／A10／A13／A14／A15。串流保留很強；倍率算法／key 策略應另評，這份跨多責任的大 commit 不再作日常維護單位。 |
+| [H09：UDP 能力](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0009-require-udp-capability.patch) | 9 | 10 | A16 保留所有自動候選與 follower 的 UDP 資格；不能因放寬健康條件就選 TCP-only 成員。 |
+| [H10：TCP／UDP 選舉隔離](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0010-separate-tcp-udp-elections.patch) | 9 | 10 | A17 的等待鍵承接；協定不同不應繼承同一進行中選舉的結果或錯誤。這與是否共用持久 winner 是兩項決策。 |
+| [H11：UDP 撥號預算](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0011-budget-udp-candidate-dials.patch) | 9 | 9 | A14 承接；原 deadline 內給其他候選機會，不延長請求，不把自行取消誤記成節點失敗。 |
+| [H12：地址家族隔離](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0012-isolate-destination-families.patch) | 9 | 9 | A18 承接；保留 IPv4／IPv6／域名等待範圍及 mapped IPv4 語意，避免不同解析路徑互相阻塞。 |
+| [H13：UDP 零回包否決](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0013-veto-unanswered-udp-exits.patch) | 8 | 7 | A10 承接；保留 association 與 TCP winner 是強約束，固定門檻否決則需實際工作負載支持。 |
+| [H14：交付前失效重選](https://github.com/qoli/mihomo-smart-maintenance/blob/88177c35b615a349d09c828f4ab5f4562587a950/Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch) | 9 | 9 | A10 承接。只要保留 UDP 冷卻，這項一致性修補就必須保留，否則可能自等未完成 flight 或交付已失效出口。 |
 
 ## 建議的維護順序
 

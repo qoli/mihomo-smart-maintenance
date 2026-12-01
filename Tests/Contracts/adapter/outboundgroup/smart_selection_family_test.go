@@ -73,7 +73,7 @@ func TestSmartConcurrentSelectionSeparatesDestinationFamilies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+	s := newSmartContract(t)
 	s.providerProxies = []C.Proxy{adapter.NewProxy(httpProxy)}
 	t.Cleanup(func() { s.store.DeleteUnwrapResult(s.Name(), s.configName, target, "", nil) })
 
@@ -197,7 +197,7 @@ func TestSmartConcurrentSelectionDestinationScope(t *testing.T) {
 			{name: "DNSHosts pure IPv6", first: *hosts.Pure(), second: ipv6, share: true},
 		} {
 			t.Run(network.String()+"/"+tc.name, func(t *testing.T) {
-				s := &Smart{GroupBase: NewGroupBase(GroupBaseOption{Name: t.Name(), Type: C.Smart}), store: &smart.Store{}}
+				s := newSmartContract(t)
 				s.providerProxies = []C.Proxy{smartVideoTestProxy{name: "node", udp: true}}
 				first, second := tc.first, tc.second
 				first.NetWork, second.NetWork = network, network

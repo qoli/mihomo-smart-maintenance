@@ -355,7 +355,8 @@ def test_workspace(root, workspace, suite):
     try:
         result["go_version"] = run(["go", "version"])
         for i, command in enumerate(plans[suite], 1):
-            argv = [s.format(output=str(output), version=version) for s in command["argv"]]
+            argv = [s.format(output=str(output), version=version, workspace=str(workspace),
+                             maintenance_root=str(ROOT), profile=str(root)) for s in command["argv"]]
             # The isolated Git index is for source validation only. Do not leak
             # it to Go or to programs that may inspect their own VCS context.
             command_env = os.environ.copy() | command.get("env", {})
