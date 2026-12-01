@@ -1,0 +1,19 @@
+Subject: Separate in-flight TCP and UDP elections
+Split-From: 0007-coordinate-successful-elections.patch at 6fa1850
+Intent: Docs/PATCH_INTENTS.md#a17
+
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index e609d205e02703e087f05de372b06884da3bef32..18b9b4f57b857178518038361ca4589445df908a 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -68,8 +68,9 @@ type smartSelectionCoordinator struct {
+ 	flights map[string]*smartSelectionFlight
+ }
+ 
++// Keep in-flight TCP and UDP elections separate.
+ func smartSelectionFlightKey(config, group, cacheTarget string, metadata *C.Metadata) string {
+-	return smart.FormatDBKey(config, group, cacheTarget)
++	return smart.FormatDBKey(config, group, cacheTarget, metadata.NetWork.String())
+ }
+ 
+ func (c *smartSelectionCoordinator) begin(key string) (*smartSelectionFlight, bool) {

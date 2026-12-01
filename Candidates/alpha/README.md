@@ -52,7 +52,8 @@ SC-07 的失敗對照只先抽出可注入 ticks 的測試入口，保留上游�
 
 以新版 Store、排名、metric wrapper 及 error callback 為基底，將選舉責任放在
 `smart_choice.go`、`smart_selection.go`、`smart_dial.go`；沒有覆蓋整份舊 `smart.go`。
-三份新增 Patch 分別承擔選舉／快取／競速、連線清理及根路徑探測，退出條件由 registry 擁有。
+本階段起初以三份 Patch 承擔選舉／快取／競速、連線清理及根路徑探測；其後 0007 已按意圖
+拆分，見下節。退出條件由 registry 擁有，當前完整集合以 series 為準。
 
 - 成功 leader 才發佈 winner。背景排名只產生候選；follower 使用合格舊 winner 或等待，
   leader 錯誤、等待取消及已移出 provider 的 winner 都保留明確失敗。
@@ -77,6 +78,18 @@ UDP 新 winner 保留 TCP 串流的案例以受控 association 驗證成功路�
 未修改 production code 的同版上游在串流及 probe 對照失敗，原始結果保存於
 root `.runtime/stage-2/upstream-control.json` 及其 log；沒有修改斷言接受新封鎖語意。
 完整 suite、重播及後續待辦見 [遷移計畫](../../Docs/MIGRATION.md#第二階段結果)。
+
+## 0007 按意圖拆分
+
+原來的大型 0007 已拆成成功選舉核心、舊 winner 範圍、原請求預算、倍率回升、UDP 能力、
+進行中協定隔離、地址家族隔離七份。候選現有 14 份 Patch；檔名編號不代表套用順序。
+原始任務、可替換實作與退出條件見 [意圖索引](../../Docs/PATCH_INTENTS.md)，
+拆分依賴與證據見 [拆分紀錄](../../Docs/PATCH_SPLIT_0007.md)。
+
+本次只改變維護單位；兩次正式重播的 production／完整測試 tree 與拆分前相同。
+pin、lock、overlay 及原來 0008 至 0012 的 bytes 保留。七個意圖各有同名 suite，
+可沿用上面的 `test --workspace ... --suite ...` 入口；suite 名稱由 registry／commands 擁有。
+下一步優先比較獨立的舊 key／ASN 相容政策與直接上游，不把拆分視為已縮減來源差異。
 
 ## 第三階段整合
 

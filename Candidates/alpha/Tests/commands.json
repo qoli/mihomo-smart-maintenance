@@ -176,5 +176,126 @@
       ],
       "env": {}
     }
+  ],
+  "election": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "-run",
+        "^(TestSmartColdRequestsShareSuccessfulElection|TestSmartStaleFollowerCannotReplaceNewElection|TestSmartFollowerPreservesFailureAndMissingWinner|TestSmartSelectionCoordinator.*|TestUnwrapCacheTouchKeepsElectionAndCannotRenewReplacement)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "winner-scope": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "./component/smart",
+        "-run",
+        "^(TestSmartWinnerScopeRetainsGeneralSharingAndVideoIsolation|TestUnwrapCacheASNAliasRetainsElectionAndExpiry)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "dial-budget": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^(TestSmartSoftHeadStartDoesNotCancelPreferredDial|TestSmartDialFailuresAdvanceTiersAndPreserveCauses|TestSmartHardDeadlineDoesNotCountAsNodeFailure|TestSmartDialOutcomeSeparatesAttemptAndRequestErrors|TestSmartUDPSelectionLeavesTimeForNextCandidate|TestShouldRecordSmartDialFailureIgnoresCanceledRaceLoser)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "priority": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^(TestSmartRecoveredPriorityWinsNextRequestKeepsStream|TestSmartPriorityElectionReservesRoomForOtherTiers|TestSmartFixedSelectionBypassesPriorityElection|TestSmartPriorityRecheckUsesElectionTimeAndRecovery)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "udp-capability": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^(TestSmartUDPFallbacksRequireUDPSupport)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "protocol": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^(TestSmartConcurrentSelectionSeparatesTCPAndUDP)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "address-family": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^(TestSmartConcurrentSelectionSeparatesDestinationFamilies|TestSmartConcurrentSelectionDestinationScope)$",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

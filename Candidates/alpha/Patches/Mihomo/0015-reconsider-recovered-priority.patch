@@ -1,0 +1,423 @@
+Subject: Reconsider recovered priority without interrupting established streams
+Split-From: 0007-coordinate-successful-elections.patch at 6fa1850
+Intent: Docs/PATCH_INTENTS.md#a15
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 28b9bfc2c30b0bbf9ab314457285fa1e9995a521..98eb6930fd6d631175589945522bbbd80527a29f 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -120,8 +120,9 @@ type Smart struct {
+ 	hostFailLimit  atomic.Int32
+ 	tolerance      uint16
+ 
+-	freshNodesGroup      singleflight.Group[nodeResult]
+-	selectionCoordinator smartSelectionCoordinator
++	freshNodesGroup         singleflight.Group[nodeResult]
++	selectionCoordinator    smartSelectionCoordinator
++	priorityRecheckInterval time.Duration
+ 
+ 	ruleCountCache    xsync.Map[string, int]
+ 	geoSiteCountCache xsync.Map[string, int]
+@@ -209,6 +210,10 @@ func NewSmart(option GroupCommonOption, smartOption SmartOption, emptyFallback C
+ 		lossSampler:    tcpstats.NewLossSampler(),
+ 	}
+ 
++	s.priorityRecheckInterval = time.Duration(option.Interval) * time.Second
++	if s.priorityRecheckInterval <= 0 {
++		s.priorityRecheckInterval = rankingInterval
++	}
+ 	s.hostFailLimit.Store(int32(s.maxFailedTimes))
+ 	s.testUrlHost = testUrlHostOf(s.testUrl)
+ 
+@@ -238,8 +243,8 @@ func (s *Smart) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	proxies := selection.proxies
+-	p, conn, elapsed, err := s.raceDialContext(ctx, proxies, metadata, time.Now(), nil, s.singleDialContext)
++	proxies, batches := s.preferredDialOrder(ctx, metadata, selection)
++	p, conn, elapsed, err := s.raceDialContext(ctx, proxies, metadata, time.Now(), batches, s.singleDialContext)
+ 	if err != nil {
+ 		if shouldRecordSmartDialFailure(ctx, err) {
+ 			if selection.cached != nil {
+@@ -663,17 +668,11 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 	}
+ 
+ 	if len(selected) >= len(all) {
+-		if len(selected) > minCount {
+-			selected = selected[:minCount]
+-		}
+-		return selected
++		return s.limitPriorityCandidates(selected, minCount, opts.reserveWinner)
+ 	}
+ 
+-	if len(selected) >= minCount {
+-		if len(selected) > minCount {
+-			selected = selected[:minCount]
+-		}
+-		return selected
++	if len(selected) >= minCount && !opts.checkPriority {
++		return s.limitPriorityCandidates(selected, minCount, opts.reserveWinner)
+ 	}
+ 
+ 	hasPriority := len(s.policyPriority) > 0
+@@ -754,7 +753,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 
+ 	for _, kp := range filtered {
+ 		selected = append(selected, kp.proxy)
+-		if len(selected) >= minCount {
++		if len(selected) >= minCount && !opts.checkPriority {
+ 			break
+ 		}
+ 	}
+@@ -776,7 +775,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 				!s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
+ 				selected = append(selected, p)
+ 			}
+-			if len(selected) >= minCount {
++			if len(selected) >= minCount && !opts.checkPriority {
+ 				break
+ 			}
+ 		}
+@@ -787,7 +786,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 				if p.AliveForTestUrl(s.testUrl) && !s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
+ 					selected = append(selected, p)
+ 				}
+-				if len(selected) >= minCount {
++				if len(selected) >= minCount && !opts.checkPriority {
+ 					break
+ 				}
+ 			}
+@@ -800,7 +799,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 					continue
+ 				}
+ 				selected = append(selected, p)
+-				if len(selected) >= minCount {
++				if len(selected) >= minCount && !opts.checkPriority {
+ 					break
+ 				}
+ 			}
+@@ -821,10 +820,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 			}
+ 		}
+ 	}
+-	if len(selected) > minCount {
+-		selected = selected[:minCount]
+-	}
+-	return selected
++	return s.limitPriorityCandidates(selected, minCount, opts.reserveWinner)
+ }
+ 
+ func (s *Smart) getPriorityFactor(proxyName string) float64 {
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+index 1383f2b21314915a37738324aaabcaa8f93376aa..13de991ad63add2344624712142017e28658c3b1 100644
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -30,19 +30,19 @@ func smartWinnerCacheScope(metadata *C.Metadata, asnNumber string) (string, stri
+ 	return metadata.SmartTarget, asnNumber
+ }
+ 
+-func (s *Smart) storeDialWinner(metadata *C.Metadata, asnNumber string, proxy C.Proxy) {
++func (s *Smart) storeDialWinner(metadata *C.Metadata, asnNumber string, proxy C.Proxy, higher map[string]struct{}) {
+ 	target, asn := smartWinnerCacheScope(metadata, asnNumber)
+ 	s.store.StoreUnwrapResult(s.Name(), s.configName, target, asn, smart.UnwrapResult{
+-		Proxy: proxy.Name(), SelectedAt: time.Now(),
++		Proxy: proxy.Name(), SelectedAt: time.Now(), EligibleHigher: higher,
+ 	})
+ }
+ 
+ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata) (smartDialSelection, error) {
+ 	all := s.GetProxies(true)
+-	opts := smartSelectionOptions{cachedOnly: true}
++	opts := smartSelectionOptions{cachedOnly: true, checkPriority: metadata.NetWork == C.TCP && len(s.policyPriority) > 0}
+ 	proxies, asn, state := s.selectProxiesWithState(metadata, all, opts)
+ 	reuse := smartDialSelection{proxies: proxies, asnNumber: asn, cached: state.cached}
+-	if state.fixed || (len(proxies) > 0 && !state.cacheExpired) {
++	if state.fixed || (len(proxies) > 0 && !state.cacheExpired && state.reselect == "") {
+ 		return reuse, nil
+ 	}
+ 
+@@ -54,19 +54,22 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 		if latestState.fixed {
+ 			return smartDialSelection{proxies: latest, fixed: true, flightKey: state.key, flight: flight}, nil
+ 		}
+-		if len(latest) > 0 && latestState.cached != state.cached && !latestState.cacheExpired {
++		if len(latest) > 0 && latestState.cached != state.cached && !latestState.cacheExpired && latestState.reselect == "" {
+ 			s.selectionCoordinator.finish(state.key, flight, latest[0].Name(), nil)
+ 			return smartDialSelection{proxies: latest, asnNumber: latestASN, cached: latestState.cached}, nil
+ 		}
+ 
+-		freshOpts := smartSelectionOptions{fresh: true, dialID: smartDialID(ctx)}
++		freshOpts := smartSelectionOptions{fresh: true, dialID: smartDialID(ctx), checkPriority: opts.checkPriority}
++		if len(latest) > 0 && latestState.cached != nil {
++			freshOpts.reserveWinner = latestState.cached.Proxy
++		}
+ 		fresh, freshASN, freshState := s.selectProxiesWithState(metadata, all, freshOpts)
+ 		if len(fresh) == 0 {
+ 			err := fmt.Errorf("smart selection has no fresh proxy for %s", metadata.SmartTarget)
+ 			s.selectionCoordinator.finish(state.key, flight, "", err)
+ 			return smartDialSelection{}, err
+ 		}
+-		reason := ""
++		reason := state.reselect
+ 		cacheAge := time.Duration(0)
+ 		if state.cached != nil {
+ 			cacheAge = time.Since(state.cached.SelectedAt)
+@@ -82,7 +85,15 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 		log.Debugln("[Smart] Selection leader: group=[%s] target=[%s] candidates=%d stale=%t reason=%s cache-age=%s dial=%d",
+ 			s.Name(), metadata.SmartTarget, len(fresh), state.cached != nil, reason, cacheAge, freshOpts.dialID)
+ 		selection := smartDialSelection{proxies: fresh, asnNumber: freshASN, fixed: freshState.fixed, flightKey: state.key, flight: flight}
+-
++		if opts.checkPriority && !freshState.fixed {
++			eligibility := s.proxyEligibility(metadata)
++			selection.eligiblePriority = make(map[string]float64)
++			for _, p := range all {
++				if eligibility.exclusion(p) == "" {
++					selection.eligiblePriority[p.Name()] = s.getPriorityFactor(p.Name())
++				}
++			}
++		}
+ 		return selection, nil
+ 	}
+ 
+@@ -122,7 +133,17 @@ func (s *Smart) finishDialSelection(ctx context.Context, selection smartDialSele
+ 
+ func (s *Smart) updateDialWinner(metadata *C.Metadata, selection smartDialSelection, proxy C.Proxy) {
+ 	if selection.flight != nil && !selection.fixed {
+-		s.storeDialWinner(metadata, selection.asnNumber, proxy)
++		var higher map[string]struct{}
++		winnerFactor := s.getPriorityFactor(proxy.Name())
++		for name, factor := range selection.eligiblePriority {
++			if factor > winnerFactor {
++				if higher == nil {
++					higher = make(map[string]struct{})
++				}
++				higher[name] = struct{}{}
++			}
++		}
++		s.storeDialWinner(metadata, selection.asnNumber, proxy, higher)
+ 	} else if selection.cached != nil {
+ 		target, _ := smartWinnerCacheScope(metadata, selection.asnNumber)
+ 		s.store.TouchUnwrapResult(s.Name(), s.configName, target, selection.cached)
+@@ -200,6 +221,9 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 			if proxy, err := findSmartProxyByName(proxies, state.cached.Proxy); err == nil {
+ 				eligibility := s.proxyEligibility(metadata)
+ 				if eligibility.exclusion(proxy) == "" {
++					if opts.checkPriority && !state.cacheExpired {
++						state.reselect = s.priorityRecheck(eligibility.now, state.cached, proxies, eligibility)
++					}
+ 					return []C.Proxy{proxy}, asnNumber, state
+ 				}
+ 			}
+diff --git a/adapter/outboundgroup/smart_dial.go b/adapter/outboundgroup/smart_dial.go
+index 8a5786ce26122f93ee616ae35db65126f8894000..50f5a8ab6b1132c71d8175ea4abf6024bc5692ab 100644
+--- a/adapter/outboundgroup/smart_dial.go
++++ b/adapter/outboundgroup/smart_dial.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"os"
++	"sort"
+ 	"sync/atomic"
+ 	"time"
+ 
+@@ -82,6 +83,58 @@ func (s *Smart) singleDialContext(ctx context.Context, proxy C.Proxy, metadata *
+ 	return conn, connectTime, err
+ }
+ 
++func (s *Smart) preferredDialOrder(ctx context.Context, metadata *C.Metadata, selection smartDialSelection) ([]C.Proxy, []smartDialBatch) {
++	proxies := selection.proxies
++	if selection.flight == nil || len(proxies) < 2 || len(selection.eligiblePriority) == 0 {
++		return proxies, nil
++	}
++	ranked := append([]C.Proxy(nil), proxies...)
++	factor := func(p C.Proxy) float64 { return selection.eligiblePriority[p.Name()] }
++	sort.SliceStable(ranked, func(i, j int) bool { return factor(ranked[i]) > factor(ranked[j]) })
++
++	var batches []smartDialBatch
++	for i := 1; i < len(ranked); i++ {
++		if factor(ranked[i-1]) != factor(ranked[i]) {
++			batches = append(batches, smartDialBatch{end: i})
++		}
++	}
++	if len(batches) == 0 {
++		return proxies, nil
++	}
++
++	begin := 0
++	for i := range batches {
++		var estimate int64
++		for _, p := range ranked[begin:batches[i].end] {
++			history := s.getHistoryConnectStats(metadata, p)
++			if history <= 0 {
++				if delay := p.LastDelayForTestUrl(s.testUrl); delay != 0 && delay != 65535 {
++					history = int64(delay)
++				}
++			}
++			if history > estimate {
++				estimate = history
++			}
++		}
++		batches[i].wait = time.Duration(float64(estimate)*connectThreshold) * time.Millisecond
++		begin = batches[i].end
++	}
++	deadline, _ := ctx.Deadline()
++	// All head starts together leave at least half of the remaining request
++	// budget for the final tier. Earlier attempts continue until the same
++	// deadline or until another candidate succeeds.
++	maxWait := time.Until(deadline) / 2 / time.Duration(len(batches))
++	if maxWait <= 0 {
++		return proxies, nil
++	}
++	for i := range batches {
++		if batches[i].wait > maxWait {
++			batches[i].wait = maxWait
++		}
++	}
++	return ranked, append(batches, smartDialBatch{end: len(ranked)})
++}
++
+ func (s *Smart) ParallelDialContext(ctx context.Context, proxies []C.Proxy, metadata *C.Metadata, start time.Time, dial smartDialFunc) (C.Proxy, C.Conn, int64, error) {
+ 	return s.raceDialContext(ctx, proxies, metadata, start, nil, dial)
+ }
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index a9520bf7686d5aa309bcdfd732b84a51c1365886..e609d205e02703e087f05de372b06884da3bef32 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -5,6 +5,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"sync"
++	"time"
+ 
+ 	"github.com/metacubex/mihomo/component/smart"
+ 	C "github.com/metacubex/mihomo/constant"
+@@ -13,10 +14,12 @@ import (
+ var errSmartSelectionMissingWinner = errors.New("smart selection completed without a winner")
+ 
+ type smartSelectionOptions struct {
+-	fresh        bool
+-	strictHealth bool
+-	cachedOnly   bool
+-	dialID       uint64
++	fresh         bool
++	strictHealth  bool
++	cachedOnly    bool
++	checkPriority bool
++	reserveWinner string
++	dialID        uint64
+ }
+ 
+ type smartProxySelectionState struct {
+@@ -25,16 +28,18 @@ type smartProxySelectionState struct {
+ 	cacheASN     string
+ 	cached       *smart.UnwrapResult
+ 	cacheExpired bool
++	reselect     string
+ 	fixed        bool
+ }
+ 
+ type smartDialSelection struct {
+-	proxies   []C.Proxy
+-	asnNumber string
+-	cached    *smart.UnwrapResult
+-	fixed     bool
+-	flightKey string
+-	flight    *smartSelectionFlight
++	proxies          []C.Proxy
++	asnNumber        string
++	cached           *smart.UnwrapResult
++	fixed            bool
++	eligiblePriority map[string]float64
++	flightKey        string
++	flight           *smartSelectionFlight
+ }
+ 
+ func shouldRecordSmartDialFailure(ctx context.Context, err error) bool {
+@@ -124,3 +129,70 @@ func findSmartProxyByName(proxies []C.Proxy, name string) (C.Proxy, error) {
+ 	}
+ 	return nil, fmt.Errorf("smart selection winner unavailable: %s", name)
+ }
++
++// priorityRecheck is evaluated only when a TCP request would reuse a winner.
++// Eligibility changes can prompt a new election before the periodic recheck.
++func (s *Smart) priorityRecheck(now time.Time, cached *smart.UnwrapResult, proxies []C.Proxy, eligibility smartProxyEligibility) string {
++	factor := s.getPriorityFactor(cached.Proxy)
++	due := !now.Before(cached.SelectedAt.Add(s.priorityRecheckInterval))
++	for _, p := range proxies {
++		if s.getPriorityFactor(p.Name()) <= factor || eligibility.exclusion(p) != "" {
++			continue
++		}
++		if _, wasEligible := cached.EligibleHigher[p.Name()]; !wasEligible {
++			return "higher-priority-recovered"
++		}
++		if due {
++			return "priority-recheck-due"
++		}
++		// Existing URL-test history also exposes an outage and recovery that
++		// occurred entirely between incoming connections.
++		for _, sample := range p.DelayHistoryForTestUrl(s.testUrl) {
++			if sample.Delay == 0 && sample.Time.After(cached.SelectedAt) {
++				return "higher-priority-recovered"
++			}
++		}
++	}
++	return ""
++}
++
++// Keep a healthy representative of each available tier and, when eligible,
++// the current winner. Use the remaining slots for the existing ranking.
++func (s *Smart) limitPriorityCandidates(ranked []C.Proxy, limit int, winner string) []C.Proxy {
++	if len(ranked) <= limit {
++		return ranked
++	}
++	chosen := make(map[string]bool, limit)
++	tiers := make(map[float64]bool)
++	for _, p := range ranked {
++		if p.Name() == winner {
++			chosen[winner] = true
++			tiers[s.getPriorityFactor(winner)] = true
++			break
++		}
++	}
++	for _, p := range ranked {
++		if len(chosen) == limit {
++			break
++		}
++		factor := s.getPriorityFactor(p.Name())
++		if !tiers[factor] {
++			chosen[p.Name()] = true
++			tiers[factor] = true
++		}
++	}
++	for _, p := range ranked {
++		if len(chosen) == limit {
++			break
++		}
++		chosen[p.Name()] = true
++	}
++	selected := make([]C.Proxy, 0, limit)
++	for _, p := range ranked {
++		if chosen[p.Name()] {
++			selected = append(selected, p)
++			delete(chosen, p.Name())
++		}
++	}
++	return selected
++}
+diff --git a/component/smart/cache.go b/component/smart/cache.go
+index 26bd79533619e105890b77ac06a2999553359963..9a6ab10bb2c4ede1431c08ba98d808cbb053f1f0 100644
+--- a/component/smart/cache.go
++++ b/component/smart/cache.go
+@@ -54,8 +54,9 @@ type (
+ 	// UnwrapResult is immutable after publication. Its identity distinguishes
+ 	// elections that happen to select the same proxy.
+ 	UnwrapResult struct {
+-		Proxy      string
+-		SelectedAt time.Time
++		Proxy          string
++		SelectedAt     time.Time
++		EligibleHigher map[string]struct{}
+ 	}
+ 
+ 	NodesWithWeights struct {

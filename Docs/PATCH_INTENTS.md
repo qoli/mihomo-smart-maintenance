@@ -3,24 +3,25 @@
 狀態：Active（意圖索引；來源證據的限制逐項標示）。Owner：Smart 來源維護。
 取證日期：2026-12-01；時間使用 Asia/Shanghai。
 
-本輪 22 項取證基準為維護 repo `6fa1850992c65fe360204b7a2e29b8eeef36a4fd`。
-原對話的 A07 拆分另在進行，下文描述原取證基準；新增拆分的對應需在該重構完成時同步。
+原始 22 項取證基準為維護 repo `6fa1850992c65fe360204b7a2e29b8eeef36a4fd`。
+其後 A07 按意圖拆成七份，現行對照已同步如下；決定與驗證見 [拆分紀錄](PATCH_SPLIT_0007.md)。
 
 本文件回答「為甚麼需要這個行為、哪些做法可以替換、甚麼時候可以退出」。
 原始使用者要求、接受設計的上下文、thread 身分與提交證據見
 [來源登記](PATCH_INTENT_SOURCES.md)。現行實作以程式與 registry 為準；測試結果以 run evidence
 為準。當輪的價值審查與新增上游對照由原對話及其 run evidence 擁有，本索引只維護意圖與
-來源。本次只補文件，沒有重新驗收歷史網路現象，也沒有決定採用或退役任何 Patch。
+來源。初次追溯只補文件；後續拆分保留行為，沒有重新驗收歷史網路現象或決定退役行為。
 
 ## 閱讀與責任
 
-取證基準中，root 的 [series](../Patches/Mihomo/series) 有 14 份凍結歷史 Patch，負責舊 fork Go tree 的重現；
-[alpha series](../Candidates/alpha/Patches/Mihomo/series) 有 8 份新版候選 Patch，負責獨立候選。
-這是兩個維護範圍，不是 22 份同時套用。以下 H／A 是文件中的身分，數字沿用各自檔名；
+root 的 [series](../Patches/Mihomo/series) 有 14 份凍結歷史 Patch，負責舊 fork Go tree 的重現；
+[alpha series](../Candidates/alpha/Patches/Mihomo/series) 現有 14 份新版候選 Patch，負責獨立候選。
+這是兩個維護範圍，不是 28 份同時套用。以下 H／A 是文件中的身分，數字沿用各自檔名；
 套用順序仍只由各自 series 決定。兩份同號 Patch 不必承擔相同責任。
 
 原始任務與 Patch 是多對多：T01 產生 H01／H02／H03；T06 同時影響選舉、串流、觀測；
-A07 合併數個不同日期的任務；A10 合併監測、影片、串流修正與 UDP 否決。registry 的
+A07 原先合併數個不同日期的任務，現已拆至 A07、A13 至 A18；
+A10 合併監測、影片、串流修正與 UDP 否決。registry 的
 `origin_commit` 是來源線索，不能把單一欄位當成完整需求或宣稱其餘責任由同一 prompt 指定。
 
 來源分為四層：**使用者明示**、**使用者接受的 Codex 提案**、**當年實作選擇／上游繼承**、
@@ -32,7 +33,7 @@ localClash 擁有訂閱、池準備及 runtime，LuCI 擁有 OpenWrt 接管。�
 Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新評估。上游等價時優先縮小或退出，
 保留真正可觀察的契約；需求改變時記錄具體決定，不用刪測試冒充等價。
 
-## 22 個 series 項目的關聯索引
+## 28 個 series 項目的關聯索引
 
 來源 T 編號指向原始任務；適配 M01 只說明 2026-12-01 的候選重建，不替代原始需求。
 契約的正式行為與限制由 [root](../Contracts/contracts.json)／
@@ -47,16 +48,22 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [H05：Patches/Mihomo/0005-recover-stalled-smart-doh.patch](../Patches/Mihomo/0005-recover-stalled-smart-doh.patch) | [T03](PATCH_INTENT_SOURCES.md#t03) | SC-06 | A12；[同筆 DoH](#h05) |
 | [H06：Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | [T04](PATCH_INTENT_SOURCES.md#t04) | SC-07 | A06；[排程存續](#h06) |
 | [H07：Patches/Mihomo/0007-reselect-sustained-slow-video.patch](../Patches/Mihomo/0007-reselect-sustained-slow-video.patch) | [T05](PATCH_INTENT_SOURCES.md#t05)、[T06](PATCH_INTENT_SOURCES.md#t06) 的後續收斂 | SC-04 | A10；[影片證據](#h07) |
-| [H08：Patches/Mihomo/0008-preserve-priority-and-streams.patch](../Patches/Mihomo/0008-preserve-priority-and-streams.patch) | [T06](PATCH_INTENT_SOURCES.md#t06) | SC-01、02、03、04、05 | A07、A08、A10；[優先層回升](#h08) |
-| [H09：Patches/Mihomo/0009-require-udp-capability.patch](../Patches/Mihomo/0009-require-udp-capability.patch) | [T07](PATCH_INTENT_SOURCES.md#t07) | SC-02、04 | A07；[UDP 能力](#h09) |
-| [H10：Patches/Mihomo/0010-separate-tcp-udp-elections.patch](../Patches/Mihomo/0010-separate-tcp-udp-elections.patch) | [T08](PATCH_INTENT_SOURCES.md#t08) | SC-02 | A07；[協定隔離](#h10) |
-| [H11：Patches/Mihomo/0011-budget-udp-candidate-dials.patch](../Patches/Mihomo/0011-budget-udp-candidate-dials.patch) | [T09](PATCH_INTENT_SOURCES.md#t09) | SC-02、03 | A07；[UDP 時間](#h11) |
-| [H12：Patches/Mihomo/0012-isolate-destination-families.patch](../Patches/Mihomo/0012-isolate-destination-families.patch) | [T10](PATCH_INTENT_SOURCES.md#t10) | SC-02 | A07；[地址家族](#h12) |
+| [H08：Patches/Mihomo/0008-preserve-priority-and-streams.patch](../Patches/Mihomo/0008-preserve-priority-and-streams.patch) | [T06](PATCH_INTENT_SOURCES.md#t06) | SC-01、02、03、04、05 | A07、A08、A10、A13、A14、A15；[優先層回升](#h08) |
+| [H09：Patches/Mihomo/0009-require-udp-capability.patch](../Patches/Mihomo/0009-require-udp-capability.patch) | [T07](PATCH_INTENT_SOURCES.md#t07) | SC-02、04 | A16；[UDP 能力](#h09) |
+| [H10：Patches/Mihomo/0010-separate-tcp-udp-elections.patch](../Patches/Mihomo/0010-separate-tcp-udp-elections.patch) | [T08](PATCH_INTENT_SOURCES.md#t08) | SC-02 | A17；[協定隔離](#h10) |
+| [H11：Patches/Mihomo/0011-budget-udp-candidate-dials.patch](../Patches/Mihomo/0011-budget-udp-candidate-dials.patch) | [T09](PATCH_INTENT_SOURCES.md#t09) | SC-02、03 | A14；[UDP 時間](#h11) |
+| [H12：Patches/Mihomo/0012-isolate-destination-families.patch](../Patches/Mihomo/0012-isolate-destination-families.patch) | [T10](PATCH_INTENT_SOURCES.md#t10) | SC-02 | A18；[地址家族](#h12) |
 | [H13：Patches/Mihomo/0013-veto-unanswered-udp-exits.patch](../Patches/Mihomo/0013-veto-unanswered-udp-exits.patch) | [T11](PATCH_INTENT_SOURCES.md#t11) | SC-02、04、05 | A10；[UDP 否決](#h13) |
 | [H14：Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch](../Patches/Mihomo/0014-reselect-udp-cooled-before-delivery.patch) | [T12](PATCH_INTENT_SOURCES.md#t12) | SC-02、03、04、05 | A10 與 A07 整合；[交付前重選](#h14) |
 | [A04：Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch](../Candidates/alpha/Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch) | T02、[M01](PATCH_INTENT_SOURCES.md#m01) | DT-01 | H04；[候選差異](#a04) |
 | [A06：Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch](../Candidates/alpha/Patches/Mihomo/0006-keep-model-updates-scheduled.patch) | T04、M01 | SC-07 | H06；[候選差異](#a06) |
-| [A07：Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch](../Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch) | T01、T06、T07、T08、T09、T10、M01 | SC-01、02、03 | H01、02、08、09、10、11、12；[候選差異](#a07) |
+| [A07：Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch](../Candidates/alpha/Patches/Mihomo/0007-coordinate-successful-elections.patch) | T01、T06、M01 | SC-01、02、03 | H01、02、08；[成功選舉核心](#a07) |
+| [A13：Candidates/alpha/Patches/Mihomo/0013-preserve-legacy-winner-scope.patch](../Candidates/alpha/Patches/Mihomo/0013-preserve-legacy-winner-scope.patch) | 舊上游繼承、T01、T05、T06、M01 | SC-02 | 舊 key／ASN／影片範圍；[相容政策](#a13) |
+| [A14：Candidates/alpha/Patches/Mihomo/0014-preserve-request-dial-budget.patch](../Candidates/alpha/Patches/Mihomo/0014-preserve-request-dial-budget.patch) | T01、T06、T09、M01 | SC-02、03 | H02、08、11；[原請求預算與錯誤](#a14) |
+| [A15：Candidates/alpha/Patches/Mihomo/0015-reconsider-recovered-priority.patch](../Candidates/alpha/Patches/Mihomo/0015-reconsider-recovered-priority.patch) | T06、M01 | SC-02、03 | H08；[倍率回升](#a15) |
+| [A16：Candidates/alpha/Patches/Mihomo/0016-require-udp-capability.patch](../Candidates/alpha/Patches/Mihomo/0016-require-udp-capability.patch) | T07、M01 | SC-02 | H09；[UDP 能力](#a16) |
+| [A17：Candidates/alpha/Patches/Mihomo/0017-separate-transport-elections.patch](../Candidates/alpha/Patches/Mihomo/0017-separate-transport-elections.patch) | T08、M01 | SC-02 | H10；[進行中協定隔離](#a17) |
+| [A18：Candidates/alpha/Patches/Mihomo/0018-isolate-destination-family-elections.patch](../Candidates/alpha/Patches/Mihomo/0018-isolate-destination-family-elections.patch) | T10、M01 | SC-02 | H12；[進行中地址家族隔離](#a18) |
 | [A08：Candidates/alpha/Patches/Mihomo/0008-retain-active-streams.patch](../Candidates/alpha/Patches/Mihomo/0008-retain-active-streams.patch) | T01、T06、M01 | SC-01 | H01、08；[候選差異](#a08) |
 | [A09：Candidates/alpha/Patches/Mihomo/0009-preserve-root-probe-policy.patch](../Candidates/alpha/Patches/Mihomo/0009-preserve-root-probe-policy.patch) | T01、M01 | SC-03 | H02；[候選差異](#a09) |
 | [A10：Candidates/alpha/Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch](../Candidates/alpha/Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch) | T01、T05、T06、T11、T12、M01 | SC-01、02、03、04、05 | H03、07、08、13、14；[候選差異](#a10) |
@@ -218,8 +225,8 @@ T12 與 `f8ce6e99` 在 T11 的生命週期取捨上，增加候選選中後、as
 ## 新版候選如何承接目的
 
 以下共同適用：原始目的由上面的 H／T 關聯擁有，候選重建證據由 M01 擁有；
-不把 M01 的遷移 prompt 視為使用者逐項新創這些算法。這裡描述本次查核的候選，後續
-原對話對 A07 的改善應另更新來源與實作對照，不由本文件預先宣告完成。
+不把 M01 的遷移 prompt 視為使用者逐項新創這些算法。A07 拆分沿用原始 T／H 證據，
+本輪「按照意圖拆分成多個 Patch」的決定與重播結果見 [拆分紀錄](PATCH_SPLIT_0007.md)。
 
 <a id="a04"></a>
 ### A04：目的 IP 的最小適配
@@ -236,16 +243,66 @@ T12 與 `f8ce6e99` 在 T11 的生命週期取捨上，增加候選選中後、as
 候選沒有解決所有 updater 早退路徑或證明模型品質，不能擴大此目的。
 
 <a id="a07"></a>
-### A07：合併選舉正確性與舊策略的責任
+### A07：成功結果、等待者與快取身分
 
-M01 第二階段提交 `0064fb2d`，合併 H01／H02／H08 至 H12 的七個 origin commits，
-對應 T01、T06 至 T10。成功 winner、late follower 身分、協定／家族 flight、UDP 能力、
-總期限與優先層回升均有各自起源，不能歸成單一「保持舊 Smart」需求。
-新版 Store、metric/error wrappers 與 ranker 可沿用；不可變選舉身分、cache mutex、
-ASN 別名與一般 TCP／UDP 共用 winner 的具體形式都不是永久要求。
-ASN／一般共用源自舊上游；未找到使用者獨立要求其優於新版設計的證據。
-應以 H02／H08 至 H12 的可觀察行為逐項評估上游差距，能等價就逐項縮小；
-不以舊私有 helper 測試或現行 cache 表示法阻擋重構。優先策略比較與現場收益仍有缺口。
+M01 第二階段提交 `0064fb2d` 原先合併 H01／H02／H08 至 H12；本輪將其他目的拆至
+A13 至 A18。A07 現在只承擔 T01／T06 的選舉核心：單一 leader 成功才發佈 winner、
+排名不能提前寫 winner、等待者保留錯誤／取消、晚到請求不能覆寫或續期新結果，成功換線
+不關閉已有串流。新版 Store、metric/error wrappers 與 ranker 繼續共用。
+不可變結果、mutex、檔案與 helper 仍是可替換的實作，不能因測試依賴私有表示就永久保留。
+退出以 H01／H02 的實際 caller、資料交換及錯誤語意等價為準；選舉核心仍有重構空間。
+對應 suite：`election`；串流清理的另一部分仍由 A08 擁有。
+
+<a id="a13"></a>
+### A13：把舊 winner 範圍列為相容政策
+
+一般 TCP／UDP 共用 winner、非 CDN ASN 別名與 first-live-writer，源自舊 vernesong 上游
+`a9f9f0be`／`83f6444b`；影片協定範圍與別名身分／期限分別受 T05／T06 的後續實作影響。
+它們服務既有協調行為，但未找到使用者獨立要求舊 key 優於新版 SmartTarget 的證據。
+本輪保留規則 target、影片協定範圍及別名期限，將政策從 A07 分離，並提供 A08／A10 所用
+的影片／普通 TLS 分類 helper。這不是永久拒絕上游的要求。
+下一步先以可觀察行為比較上游協定化 winner、SmartTarget 與現有一般共用／ASN 政策；
+等價則縮小／退役，需要改產品行為則記具體決定。不能用 helper 字串相等代替效果比較。
+對應 suite：`winner-scope`。
+
+<a id="a14"></a>
+### A14：原請求預算與真實失敗分開
+
+承接 T01 的競速錯誤語意、T06 的可用高層不能被短歷史延遲提前取消，以及 T09 的後續 UDP
+候選機會。TCP 撥號可在原請求期限內完成；UDP 在同一期限分配候選機會，不能延長總期限。
+未採用結果要釋放，競速取消、請求／嘗試期限及 transport failure 分開。
+有界延後啟動是機制，A15 才擁有倍率先發策略；上游同一實際撥號／取消／期限斷言等價可退出。
+對應 suite：`dial-budget`。
+
+<a id="a15"></a>
+### A15：恢復高優先層後，新請求有重新比選機會
+
+承接 H08／T06。低層已有 winner 時，較高倍率成員恢復資格後，新請求應重新比選，舊串流
+仍能交換資料。winner 的選定時間與閒置續期分開，不讓持續流量永久遮蔽回升。
+倍率層代表、重查間隔、先發窗口及 cache eligibility 欄位是當年接受方案的實作，可以改用
+上游等價機制。依賴 A07 的結果身分及 A14 的完整預算；退出不能變成刪掉回升目的。
+對應 suite：`priority`；實際串流連續性另與 A08 的契約整合。
+
+<a id="a16"></a>
+### A16：放寬條件仍保留 UDP 能力要求
+
+承接 H09／T07。正常、放寬／不健康候選及 follower 採用結果時，都不能讓 UDP 選到
+TCP-only 成員。這是能力資格，與 A10 的無回包冷卻不同。上游所有實際分支等價時可退出。
+對應 suite：`udp-capability`。
+
+<a id="a17"></a>
+### A17：TCP／UDP 不共用進行中選舉
+
+承接 H10／T08。避免另一協定的未完成結果／失敗污染 caller，同協定仍可去重；
+不要求永久 winner 一定分協定，該政策由 A13 單獨評估。實際並發 caller 等價時可退出，
+不能只檢查字串 key。對應 suite：`protocol`。
+
+<a id="a18"></a>
+### A18：不同目的地址家族不互相等待
+
+承接 H12／T10。在 A17 的協定範圍上再分 IPv4／IPv6／domain，保留 mapped IPv4、
+Host 優先與同類去重，避免 IPv6 失敗令可用 IPv4 提前失敗。不是改解析或永久 winner 範圍。
+上游同一並發 caller 與邊界案例等價即可退出。對應 suite：`address-family`。
 
 <a id="a08"></a>
 ### A08：把串流生命週期從選舉分開

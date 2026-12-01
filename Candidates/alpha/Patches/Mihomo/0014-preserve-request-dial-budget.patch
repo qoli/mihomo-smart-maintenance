@@ -1,0 +1,367 @@
+Subject: Preserve request dial budget and distinguish cancellation outcomes
+Split-From: 0007-coordinate-successful-elections.patch at 6fa1850
+Intent: Docs/PATCH_INTENTS.md#a14
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index b6b5c137d9eb7f6f0aeabad8d043bba62d67528e..28b9bfc2c30b0bbf9ab314457285fa1e9995a521 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -230,6 +230,8 @@ func (s *Smart) GetConfigFilename() string {
+ }
+ 
+ func (s *Smart) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
++	ctx, cancel := context.WithTimeout(ctx, C.DefaultTCPTimeout)
++	defer cancel()
+ 	ctx = withSmartDialID(ctx)
+ 
+ 	selection, err := s.prepareDialSelection(ctx, metadata)
+@@ -237,15 +239,7 @@ func (s *Smart) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 		return nil, err
+ 	}
+ 	proxies := selection.proxies
+-	var timeout time.Duration
+-	for _, proxy := range proxies {
+-		if value := s.dialTimeout(metadata, proxy, C.DefaultTCPTimeout); value > timeout {
+-			timeout = value
+-		}
+-	}
+-	ctxDial, cancel := context.WithTimeout(ctx, timeout)
+-	p, conn, elapsed, err := s.ParallelDialContext(ctxDial, proxies, metadata, time.Now(), s.singleDialContext)
+-	cancel()
++	p, conn, elapsed, err := s.raceDialContext(ctx, proxies, metadata, time.Now(), nil, s.singleDialContext)
+ 	if err != nil {
+ 		if shouldRecordSmartDialFailure(ctx, err) {
+ 			if selection.cached != nil {
+@@ -266,7 +260,7 @@ func (s *Smart) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 
+ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (pc C.PacketConn, err error) {
+ 	ctx = withSmartDialID(ctx)
+-	var finalErr error
++	var finalErr, transportErr error
+ 
+ 	selection, err := s.prepareDialSelection(ctx, metadata)
+ 	if err != nil {
+@@ -284,6 +278,7 @@ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
+ 	}
+ 
+ 	singleProxyRetry := (len(proxies) == 1)
++	deadline, hasDeadline := ctx.Deadline()
+ 
+ 	for i := 0; i < limit; i++ {
+ 		proxy := proxies[i]
+@@ -293,19 +288,46 @@ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
+ 		}
+ 
+ 		for a := 0; a < attempts; a++ {
++			if ctxErr := ctx.Err(); ctxErr != nil {
++				return nil, ctxErr
++			}
++
+ 			timeout := s.dialTimeout(metadata, proxy, C.DefaultUDPTimeout)
++			if remaining := limit - i; hasDeadline && remaining > 1 {
++				// Leave time for the other candidates in this election, even
++				// when the first candidate has no connect-time history.
++				share := time.Until(deadline) / time.Duration(remaining)
++				if share < timeout {
++					timeout = share
++				}
++			}
+ 			ctxDial, cancel := context.WithTimeout(ctx, timeout)
+ 			start := time.Now()
+ 			pc, err = proxy.ListenPacketContext(ctxDial, metadata)
++			if ctxDial.Err() != nil {
++				if pc != nil {
++					_ = pc.Close()
++					pc = nil
++				}
++				err = ctxDial.Err()
++			}
++			recordFailure := err != nil && shouldRecordSmartDialFailure(ctxDial, err)
+ 			cancel()
+ 			connectTime := time.Since(start).Milliseconds()
+ 
+ 			if err != nil {
++				if pc != nil {
++					_ = pc.Close()
++					pc = nil
++				}
+ 				if tunnel.ShouldStopRetry(err) {
+ 					return nil, err
+ 				}
+ 				finalErr = err
+-				go s.recordConnectionStats(metadata.Clone(), proxy, connectTime, 0, 0, 0, 0, 0, 0, nil, nil, err)
++				if recordFailure {
++					transportErr = err
++					go s.recordConnectionStats(metadata.Clone(), proxy, connectTime, 0, 0, 0, 0, 0, 0, nil, nil, err)
++				}
+ 				continue
+ 			}
+ 
+@@ -320,7 +342,13 @@ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
+ 		}
+ 	}
+ 
+-	s.groupDialFailed(proxies, finalErr)
++	if shouldRecordSmartDialFailure(ctx, transportErr) {
++		if selection.cached != nil {
++			target, asn := smartWinnerCacheScope(metadata, selection.asnNumber)
++			s.store.DeleteUnwrapResult(s.Name(), s.configName, target, asn, selection.cached)
++		}
++		s.groupDialFailed(proxies, transportErr)
++	}
+ 
+ 	if finalErr == nil {
+ 		finalErr = fmt.Errorf("smart selection has no packet candidate for %s", metadata.SmartTarget)
+diff --git a/adapter/outboundgroup/smart_dial.go b/adapter/outboundgroup/smart_dial.go
+index 9d3fc863f7bf92d5d773d93319a661a0e2576768..8a5786ce26122f93ee616ae35db65126f8894000 100644
+--- a/adapter/outboundgroup/smart_dial.go
++++ b/adapter/outboundgroup/smart_dial.go
+@@ -12,6 +12,8 @@ import (
+ 	"github.com/metacubex/mihomo/tunnel"
+ )
+ 
++var errSmartDialRaceWon = errors.New("another Smart candidate won the dial race")
++
+ var smartDialSequence atomic.Uint64
+ 
+ type smartDialIDKey struct{}
+@@ -28,6 +30,13 @@ func smartDialID(ctx context.Context) uint64 {
+ 	return id
+ }
+ 
++type smartDialFunc func(context.Context, C.Proxy, *C.Metadata, time.Time) (C.Conn, int64, error)
++
++type smartDialBatch struct {
++	end  int
++	wait time.Duration
++}
++
+ type dialResult struct {
+ 	proxyIndex  int
+ 	conn        C.Conn
+@@ -35,78 +44,159 @@ type dialResult struct {
+ 	err         error
+ }
+ 
+-func (s *Smart) singleDialContext(ctx context.Context, proxy C.Proxy, metadata *C.Metadata, start time.Time) (c C.Conn, connectTime int64, err error) {
+-	c, err = proxy.DialContext(ctx, metadata)
+-	connectTime = time.Since(start).Milliseconds()
++func smartDialOutcome(ctx context.Context, err error) string {
++	switch {
++	case errors.Is(context.Cause(ctx), errSmartDialRaceWon):
++		return "race-canceled"
++	case errors.Is(ctx.Err(), context.DeadlineExceeded):
++		return "request-deadline"
++	case errors.Is(ctx.Err(), context.Canceled), errors.Is(err, context.Canceled):
++		return "canceled"
++	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
++		return "attempt-deadline"
++	case err == nil:
++		return "connected"
++	case tunnel.ShouldStopRetry(err):
++		return "request-error"
++	default:
++		return "failed"
++	}
++}
+ 
+-	if err != nil {
+-		// errors that stop the retry loop are not recorded as node failures
+-		if tunnel.ShouldStopRetry(err) {
+-			return nil, connectTime, err
+-		}
+-		if !errors.Is(err, context.Canceled) && ctx.Err() == nil {
+-			// metadata may be re-written by a later retry's selectProxies.
+-			go s.recordConnectionStats(metadata.Clone(), proxy, connectTime, 0, 0, 0, 0, 0, 0, nil, nil, err)
+-		}
+-		return nil, connectTime, err
++func (s *Smart) singleDialContext(ctx context.Context, proxy C.Proxy, metadata *C.Metadata, start time.Time) (C.Conn, int64, error) {
++	id := smartDialID(ctx)
++	if id != 0 {
++		log.Debugln("[Smart] Dial attempt: group=[%s] target=[%s] node=[%s] priority=%.2f dial=%d",
++			s.Name(), metadata.SmartTarget, proxy.Name(), s.getPriorityFactor(proxy.Name()), id)
++	}
++	conn, err := proxy.DialContext(ctx, metadata)
++	connectTime := time.Since(start).Milliseconds()
++	outcome := smartDialOutcome(ctx, err)
++	if id != 0 {
++		log.Debugln("[Smart] Dial outcome: group=[%s] target=[%s] node=[%s] outcome=%s elapsed-ms=%d dial=%d",
++			s.Name(), metadata.SmartTarget, proxy.Name(), outcome, connectTime, id)
+ 	}
++	if outcome == "failed" {
++		go s.recordConnectionStats(metadata.Clone(), proxy, connectTime, 0, 0, 0, 0, 0, 0, nil, nil, err)
++	}
++	return conn, connectTime, err
++}
+ 
+-	return c, connectTime, nil
++func (s *Smart) ParallelDialContext(ctx context.Context, proxies []C.Proxy, metadata *C.Metadata, start time.Time, dial smartDialFunc) (C.Proxy, C.Conn, int64, error) {
++	return s.raceDialContext(ctx, proxies, metadata, start, nil, dial)
+ }
+ 
+-func (s *Smart) ParallelDialContext(ctx context.Context, proxies []C.Proxy, metadata *C.Metadata, start time.Time, singleDialFunc func(context.Context, C.Proxy, *C.Metadata, time.Time) (C.Conn, int64, error)) (C.Proxy, C.Conn, int64, error) {
++func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata *C.Metadata, start time.Time, batches []smartDialBatch, dial smartDialFunc) (C.Proxy, C.Conn, int64, error) {
++	if err := ctx.Err(); err != nil {
++		return nil, nil, 0, err
++	}
++	if len(proxies) == 0 {
++		return nil, nil, 0, errSmartSelectionMissingWinner
++	}
+ 	if len(proxies) == 1 {
+-		conn, connectTime, err := singleDialFunc(ctx, proxies[0], metadata, start)
+-		return proxies[0], conn, connectTime, err
++		conn, elapsed, err := dial(ctx, proxies[0], metadata, start)
++		if ctx.Err() != nil {
++			err = ctx.Err()
++		}
++		if err != nil {
++			if conn != nil {
++				_ = conn.Close()
++			}
++			return nil, nil, 0, err
++		}
++		return proxies[0], conn, elapsed, nil
+ 	}
+ 
+ 	n := len(proxies)
+-	childCtx, cancel := context.WithCancel(ctx)
+-	defer cancel()
+-
++	childCtx, cancel := context.WithCancelCause(ctx)
+ 	results := make(chan dialResult, n)
+-
+-	for i := 0; i < n; i++ {
+-		go func(proxyIndex int) {
+-			conn, connectTime, err := singleDialFunc(childCtx, proxies[proxyIndex], metadata, start)
+-			results <- dialResult{
+-				proxyIndex:  proxyIndex,
+-				conn:        conn,
+-				connectTime: connectTime,
+-				err:         err,
+-			}
+-		}(i)
++	launched, received := 0, 0
++	launch := func(until int, startedAt time.Time) {
++		for launched < until {
++			index := launched
++			launched++
++			target := metadata.Clone()
++			go func() {
++				conn, elapsed, err := dial(childCtx, proxies[index], target, startedAt)
++				results <- dialResult{proxyIndex: index, conn: conn, connectTime: elapsed, err: err}
++			}()
++		}
+ 	}
+-
+-	drainRemaining := func(pending int) {
+-		go func() {
+-			for i := 0; i < pending; i++ {
+-				if r := <-results; r.conn != nil && r.err == nil {
+-					_ = r.conn.Close()
++	defer func() {
++		cancel(nil)
++		if pending := launched - received; pending > 0 {
++			go func() {
++				for i := 0; i < pending; i++ {
++					if result := <-results; result.conn != nil {
++						_ = result.conn.Close()
++					}
+ 				}
++			}()
++		}
++	}()
++
++	if len(batches) == 0 {
++		batches = []smartDialBatch{{end: n}}
++	}
++	id := smartDialID(ctx)
++	var hedge *time.Timer
++	var hedgeReady <-chan time.Time
++	defer func() {
++		if hedge != nil {
++			hedge.Stop()
++		}
++	}()
++	next := 0
++	launchNext := func(startedAt time.Time) {
++		if hedge != nil {
++			hedge.Stop()
++			hedge, hedgeReady = nil, nil
++		}
++		for next < len(batches) {
++			batch := batches[next]
++			count := batch.end - launched
++			launch(batch.end, startedAt)
++			next++
++			if batch.wait > 0 {
++				hedge = time.NewTimer(batch.wait)
++				hedgeReady = hedge.C
++				log.Debugln("[Smart] Dial preferred cohort: group=[%s] target=[%s] preferred=%d deferred=%d head-start=%s dial=%d",
++					s.Name(), metadata.SmartTarget, count, n-launched, batch.wait, id)
++				break
+ 			}
+-		}()
++		}
+ 	}
++	launchNext(start)
+ 
+ 	errs := make([]error, 0, n)
+-	for received := 0; received < n; received++ {
++	for received < n {
+ 		select {
+-		case res := <-results:
+-			if res.err == nil {
+-				cancel()
+-				drainRemaining(n - received - 1)
+-				return proxies[res.proxyIndex], res.conn, res.connectTime, nil
+-			}
+-			errs = append(errs, res.err)
+-
+ 		case <-ctx.Done():
+-			drainRemaining(n - received)
+ 			return nil, nil, 0, ctx.Err()
++		case <-hedgeReady:
++			if ctx.Err() != nil {
++				return nil, nil, 0, ctx.Err()
++			}
++			log.Debugln("[Smart] Dial deferred candidates: group=[%s] target=[%s] reason=head-start-elapsed dial=%d", s.Name(), metadata.SmartTarget, id)
++			launchNext(time.Now())
++		case result := <-results:
++			received++
++			if result.err == nil && ctx.Err() == nil {
++				cancel(errSmartDialRaceWon)
++				return proxies[result.proxyIndex], result.conn, result.connectTime, nil
++			}
++			if result.conn != nil {
++				_ = result.conn.Close()
++			}
++			if ctx.Err() != nil {
++				return nil, nil, 0, ctx.Err()
++			}
++			errs = append(errs, result.err)
++			if received == launched && launched < n {
++				log.Debugln("[Smart] Dial deferred candidates: group=[%s] target=[%s] reason=preferred-finished dial=%d", s.Name(), metadata.SmartTarget, id)
++				launchNext(time.Now())
++			}
+ 		}
+ 	}
+-
+-	if len(errs) > 0 {
+-		return nil, nil, 0, errors.Join(errs...)
+-	}
+-	return nil, nil, 0, os.ErrDeadlineExceeded
++	return nil, nil, 0, errors.Join(errs...)
+ }
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index a407566baee779ce5e7f649223dd5689b2366a6e..a9520bf7686d5aa309bcdfd732b84a51c1365886 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -38,7 +38,7 @@ type smartDialSelection struct {
+ }
+ 
+ func shouldRecordSmartDialFailure(ctx context.Context, err error) bool {
+-	return err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil
++	return smartDialOutcome(ctx, err) == "failed"
+ }
+ 
+ func smartStatusProbeAccepted(status uint16, ok bool) bool {

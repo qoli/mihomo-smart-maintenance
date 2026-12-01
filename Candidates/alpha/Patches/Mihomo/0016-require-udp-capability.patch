@@ -1,0 +1,40 @@
+Subject: Require UDP support on relaxed candidates and published followers
+Split-From: 0007-coordinate-successful-elections.patch at 6fa1850
+Intent: Docs/PATCH_INTENTS.md#a16
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 98eb6930fd6d631175589945522bbbd80527a29f..6b2dd6db9c1a7e217e4ef499d73d1aaaaa3fb12b 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -783,7 +783,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 		if len(selected) == 0 {
+ 			for _, kp := range ranked {
+ 				p := kp.proxy
+-				if p.AliveForTestUrl(s.testUrl) && !s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
++				if p.AliveForTestUrl(s.testUrl) && (!isUDP || p.SupportUDP()) && !s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
+ 					selected = append(selected, p)
+ 				}
+ 				if len(selected) >= minCount && !opts.checkPriority {
+@@ -795,7 +795,7 @@ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []fl
+ 		if len(selected) == 0 {
+ 			for _, kp := range ranked {
+ 				p := kp.proxy
+-				if wtFailNodes[p.Name()] == 1 || s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
++				if (isUDP && !p.SupportUDP()) || wtFailNodes[p.Name()] == 1 || s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
+ 					continue
+ 				}
+ 				selected = append(selected, p)
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+index 13de991ad63add2344624712142017e28658c3b1..1dac205104d48371b6baeed0b03b5478682d851e 100644
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -110,6 +110,9 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 	if err != nil {
+ 		return smartDialSelection{}, err
+ 	}
++	if metadata.NetWork == C.UDP && !proxy.SupportUDP() {
++		return smartDialSelection{}, fmt.Errorf("smart selection winner %q does not support UDP for %s", winner, metadata.SmartTarget)
++	}
+ 
+ 	result, _ := s.store.GetUnwrapResult(s.Name(), s.configName, state.cacheTarget, state.cacheASN)
+ 	if result != nil && result.Proxy != winner {
