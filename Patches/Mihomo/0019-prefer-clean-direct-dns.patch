@@ -6,10 +6,10 @@ Retire-When: 上游提供等價的 opt-in DIRECT 乾淨解析、主備失敗／�
 Rebased-On: https://github.com/vernesong/mihomo/commit/d7c67333617e162f698a1339bb0b7fc9aa7547d6
 
 diff --git a/adapter/outbound/direct.go b/adapter/outbound/direct.go
-index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..e490fbd80d3aea3b4be9f1786610cb31c0d5faff 100644
+index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..f97b3842340dfdea82a1482a0ec6d278235a022d 100644
 --- a/adapter/outbound/direct.go
 +++ b/adapter/outbound/direct.go
-@@ -3,6 +3,7 @@ package outbound
+@@ -3,6 +3,7 @@
  import (
  	"context"
  	"fmt"
@@ -17,7 +17,7 @@ index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..e490fbd80d3aea3b4be9f1786610cb31
  
  	"github.com/metacubex/mihomo/component/dialer"
  	"github.com/metacubex/mihomo/component/loopback"
-@@ -22,6 +23,7 @@ type DirectOption struct {
+@@ -22,6 +23,7 @@
  
  // DialContext implements C.ProxyAdapter
  func (d *Direct) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
@@ -25,7 +25,7 @@ index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..e490fbd80d3aea3b4be9f1786610cb31
  	if err := d.loopBack.CheckConn(metadata); err != nil {
  		return nil, err
  	}
-@@ -50,8 +52,9 @@ func (d *Direct) ListenPacketContext(ctx context.Context, metadata *C.Metadata)
+@@ -50,14 +52,36 @@
  }
  
  func (d *Direct) ResolveUDP(ctx context.Context, metadata *C.Metadata) error {
@@ -37,12 +37,20 @@ index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..e490fbd80d3aea3b4be9f1786610cb31
  		if err != nil {
  			return fmt.Errorf("can't resolve ip: %w", err)
  		}
-@@ -60,6 +63,20 @@ func (d *Direct) ResolveUDP(ctx context.Context, metadata *C.Metadata) error {
+ 		metadata.DstIP = ip
+ 	}
  	return nil
- }
- 
++}
++
 +func (d *Direct) cleanDNSMetadata(metadata *C.Metadata) *C.Metadata {
 +	if d.Type() != C.Direct || metadata.DNSMode != C.DNSMapping || metadata.DNSMappingHost == "" {
++		return metadata
++	}
++	// Explicit proxy requests carry a chosen IP even if the DNS cache can map
++	// it to a host. Only transparent inbounds opt into replacing that IP.
++	switch metadata.Type {
++	case C.REDIR, C.TPROXY, C.TUN:
++	default:
 +		return metadata
 +	}
 +	r, ok := resolver.DirectHostResolver.(interface{ DirectCleanEnabled() bool })
@@ -53,11 +61,9 @@ index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..e490fbd80d3aea3b4be9f1786610cb31
 +	target.Host = metadata.DNSMappingHost
 +	target.DstIP = netip.Addr{}
 +	return target
-+}
-+
- func (d *Direct) IsL3Protocol(metadata *C.Metadata) bool {
- 	return true // tell DNSDialer don't send domain to DialContext, avoid lookback to DefaultResolver
  }
+ 
+ func (d *Direct) IsL3Protocol(metadata *C.Metadata) bool {
 diff --git a/config/config.go b/config/config.go
 index da62bc4077ef7057900edf72c530222dd9108a1c..2c1472cc2b9c78a0367b4e4ec050ec79a05fdb68 100644
 --- a/config/config.go

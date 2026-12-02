@@ -72,18 +72,25 @@ func TestDirectCleanTCPDestination(t *testing.T) {
 	for _, tc := range []struct {
 		name                          string
 		mode                          C.DNSMode
+		inbound                       C.Type
 		host                          string
 		original                      string
 		enabled, fails, group, policy bool
 		wantClean, wantFallback       int64
 	}{
-		{"mapped-clean", C.DNSMapping, "direct-clean.example.test", "192.0.2.99", true, false, false, false, 1, 0},
-		{"mapped-fallback", C.DNSMapping, "direct-clean.example.test", "192.0.2.99", true, true, false, false, 1, 1},
-		{"mapped-via-selector", C.DNSMapping, "direct-clean.example.test", "192.0.2.99", true, false, true, false, 1, 0},
-		{"mapped-policy", C.DNSMapping, "direct-clean.example.test", "192.0.2.99", true, false, false, true, 0, 1},
-		{"hosts-preserved", C.DNSHosts, "direct-clean.example.test", "127.0.0.1", true, false, false, false, 0, 0},
-		{"literal-preserved", C.DNSNormal, "", "127.0.0.1", true, false, false, false, 0, 0},
-		{"legacy-mapped-preserved", C.DNSMapping, "direct-clean.example.test", "127.0.0.1", false, false, false, false, 0, 0},
+		{"mapped-clean", C.DNSMapping, C.TPROXY, "direct-clean.example.test", "192.0.2.99", true, false, false, false, 1, 0},
+		{"mapped-redir-clean", C.DNSMapping, C.REDIR, "direct-clean.example.test", "192.0.2.99", true, false, false, false, 1, 0},
+		{"mapped-tun-clean", C.DNSMapping, C.TUN, "direct-clean.example.test", "192.0.2.99", true, false, false, false, 1, 0},
+		{"mapped-fallback", C.DNSMapping, C.TPROXY, "direct-clean.example.test", "192.0.2.99", true, true, false, false, 1, 1},
+		{"mapped-via-selector", C.DNSMapping, C.TPROXY, "direct-clean.example.test", "192.0.2.99", true, false, true, false, 1, 0},
+		{"mapped-policy", C.DNSMapping, C.TPROXY, "direct-clean.example.test", "192.0.2.99", true, false, false, true, 0, 1},
+		{"hosts-preserved", C.DNSHosts, C.TPROXY, "direct-clean.example.test", "127.0.0.1", true, false, false, false, 0, 0},
+		{"literal-preserved", C.DNSNormal, C.TPROXY, "", "127.0.0.1", true, false, false, false, 0, 0},
+		{"http-mapped-literal-preserved", C.DNSMapping, C.HTTP, "direct-clean.example.test", "127.0.0.1", true, false, false, false, 0, 0},
+		{"https-mapped-literal-preserved", C.DNSMapping, C.HTTPS, "direct-clean.example.test", "127.0.0.1", true, false, false, false, 0, 0},
+		{"socks4-mapped-literal-preserved", C.DNSMapping, C.SOCKS4, "direct-clean.example.test", "127.0.0.1", true, false, false, false, 0, 0},
+		{"socks5-mapped-literal-preserved", C.DNSMapping, C.SOCKS5, "direct-clean.example.test", "127.0.0.1", true, false, false, false, 0, 0},
+		{"legacy-mapped-preserved", C.DNSMapping, C.TPROXY, "direct-clean.example.test", "127.0.0.1", false, false, false, false, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var cleanCalls, fallbackCalls atomic.Int64
@@ -132,7 +139,7 @@ func TestDirectCleanTCPDestination(t *testing.T) {
 			}
 			tunnel.UpdateProxies(map[string]C.Proxy{proxy.Name(): proxy}, nil)
 			tunnel.UpdateRules([]C.Rule{RC.NewMatch(proxy.Name())}, nil, nil)
-			m := &C.Metadata{NetWork: C.TCP, Type: C.INNER, DNSMode: tc.mode, Host: tc.host, DstIP: netip.MustParseAddr(tc.original), DstPort: uint16(listener.Addr().(*net.TCPAddr).Port)}
+			m := &C.Metadata{NetWork: C.TCP, Type: tc.inbound, DNSMode: tc.mode, Host: tc.host, DstIP: netip.MustParseAddr(tc.original), DstPort: uint16(listener.Addr().(*net.TCPAddr).Port)}
 			client, inbound := net.Pipe()
 			defer client.Close()
 			_ = client.SetDeadline(time.Now().Add(3 * time.Second))
@@ -173,6 +180,22 @@ func TestDirectCleanKeepsProxyDestination(t *testing.T) {
 }
 
 func TestDirectCleanUDPDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		inbound     C.Type
+		original    string
+		wantQueries int64
+	}{
+		{"transparent-fallback", C.TPROXY, "192.0.2.99", 1},
+		{"socks5-mapped-literal-preserved", C.SOCKS5, "127.0.0.1", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			directCleanUDPDestination(t, tc.inbound, tc.original, tc.wantQueries)
+		})
+	}
+}
+
+func directCleanUDPDestination(t *testing.T, inbound C.Type, original string, wantQueries int64) {
 	var cleanCalls, fallbackCalls atomic.Int64
 	cleanNS := directCleanWireDNS(t, &cleanCalls, D.RcodeServerFailure)
 	fallbackNS := directCleanWireDNS(t, &fallbackCalls, D.RcodeSuccess)
@@ -195,7 +218,7 @@ func TestDirectCleanUDPDestination(t *testing.T) {
 		}
 		served <- err
 	}()
-	m := (&C.Metadata{NetWork: C.UDP, Type: C.INNER, DNSMode: C.DNSMapping, Host: "udp-clean.example.test", DstIP: netip.MustParseAddr("192.0.2.99"), DstPort: uint16(server.LocalAddr().(*net.UDPAddr).Port)}).Pure()
+	m := (&C.Metadata{NetWork: C.UDP, Type: inbound, DNSMode: C.DNSMapping, Host: "udp-clean.example.test", DstIP: netip.MustParseAddr(original), DstPort: uint16(server.LocalAddr().(*net.UDPAddr).Port)}).Pure()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	pc, err := outbound.NewDirect().ListenPacketContext(ctx, m)
@@ -215,7 +238,7 @@ func TestDirectCleanUDPDestination(t *testing.T) {
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}
-	if cleanCalls.Load() != 1 || fallbackCalls.Load() != 1 || m.DstIP.String() != "127.0.0.1" {
+	if cleanCalls.Load() != wantQueries || fallbackCalls.Load() != wantQueries || m.DstIP.String() != "127.0.0.1" {
 		t.Fatalf("clean=%d fallback=%d destination=%v", cleanCalls.Load(), fallbackCalls.Load(), m.DstIP)
 	}
 }

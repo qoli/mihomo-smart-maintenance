@@ -389,8 +389,8 @@ T13 起因是非中國網站不一定在 geolocation-!cn 名單內，DIRECT 的�
 乾淨是使用者指定的來源／通道，核心不宣稱自動辨識污染；DNS 改善不承諾修復 TLS reset。
 
 只接解析器不能涵蓋現行 redir-host，因此使用者一併接受 DT-01 的 opt-in 例外：Pure 保留
-供實際 DIRECT 使用的映射域名，僅在新 Key 非空且最後選到 DIRECT 時恢復重新解析。
-代理仍傳原 IP，明確 hosts／純 IP 不因此改址；DNS bootstrap 保持獨立，避免自己解析自己。
+供實際 DIRECT 使用的映射域名，僅在新 Key 非空、REDIR／TPROXY／TUN 透明入站且最後選到 DIRECT 時恢復重新解析。
+代理仍傳原 IP，明確 hosts／純 IP 不因此改址；HTTP／SOCKS 指定的 IP 即使已有 DNSMapping 也保留。透明入站無法分辨同 IP 的字面輸入，仍按既有映射判斷域名。DNS bootstrap 保持獨立，避免自己解析自己。
 source 快取、並發執行方式與時間分配是實作選擇；兩階段不能競速、越過 policy、無限延長
 原請求，或在取消後開始備援。所有產品設定／模板與核心選擇仍由 localClash 擁有。
 

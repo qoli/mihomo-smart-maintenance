@@ -99,7 +99,7 @@
       "constant/metadata.go",
       "adapter/outbound"
     ],
-    "known_limit": "規則 metadata 與實際撥號 metadata 的責任分開。DNS-01 是使用者接受的 opt-in 例外：啟用乾淨 DNS 時，只有實際 DIRECT 可恢復 DNSMapping 域名；代理／DNSHosts／純 IP 保留原目的地。",
+    "known_limit": "規則 metadata 與實際撥號 metadata 的責任分開。DNS-01 是使用者接受的 opt-in 例外：啟用乾淨 DNS 時，只有 REDIR／TPROXY／TUN 透明入站的實際 DIRECT 可恢復 DNSMapping 域名；顯式代理入站的 IP 即使已有 DNSMapping 仍保留；代理／DNSHosts／純 IP 保留原目的地。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "source_status": "adopted"
@@ -128,7 +128,7 @@
       "component/dialer",
       "tunnel/tunnel.go"
     ],
-    "known_limit": "新 Key 非空才啟用。follow-policy 命中時維持 policy 的結果與錯誤；未命中才先查乾淨清單。SERVFAIL／REFUSED／傳輸失敗／階段逾時可用備援，NXDOMAIN／NODATA／關閉 IPv6 不觸發；取消不啟動備援。兩階段共享原請求與既有 DNS 時限，乾淨階段保留半份時間供設定的備援。來源快取分離，每次先查乾淨來源；不以備援快取或過期答案宣告乾淨來源成功。未設定備援時乾淨失敗即回報，兩階段失敗保留兩邊原因。涵蓋 DNSMapping 的最終 DIRECT；不改代理、明確 hosts 或純 IP。實機／iStoreOS 驗收由獨立產品證據擁有。",
+    "known_limit": "新 Key 非空才啟用。follow-policy 命中時維持 policy 的結果與錯誤；未命中才先查乾淨清單。SERVFAIL／REFUSED／傳輸失敗／階段逾時可用備援，NXDOMAIN／NODATA／關閉 IPv6 不觸發；取消不啟動備援。兩階段共享原請求與既有 DNS 時限，乾淨階段保留半份時間供設定的備援。來源快取分離，每次先查乾淨來源；不以備援快取或過期答案宣告乾淨來源成功。未設定備援時乾淨失敗即回報，兩階段失敗保留兩邊原因。涵蓋 REDIR／TPROXY／TUN 透明入站 DNSMapping 的最終 DIRECT；不改代理、明確 hosts 或純 IP。HTTP／SOCKS 等顯式代理入站指定的 IP 即使已有 DNSMapping 也不改址；透明入站無法辨別同 IP 的字面輸入與先前 DNS 查詢，仍按其映射域名處理。實機／iStoreOS 驗收由獨立產品證據擁有。",
     "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t13",
     "candidate_disposition": "new-user-authorized-behavior",
     "source_status": "implemented",

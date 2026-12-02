@@ -411,3 +411,10 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
   （[原文第 575 行](/Users/ronnie/.codex/sessions/2026/12/02/rollout-2026-12-02T07-46-56-01a23401-159c-7c50-a767-3975e2ec1815.jsonl:575)）。
   本輪提交限於此功能，驗收使用可拋棄 iStoreOS QEMU 與正式產品入口；發布與正式 router
   安裝不由此指令隱含授權。提交及驗收結果由直接 Git 輸出與本輪 run evidence 擁有。
+
+- **驗收發現的契約修復：** 同任務 iStoreOS QEMU 以 HTTP CONNECT 明確指定已映射 IP，
+  首次實作仍將它改到乾淨 DNS 的另一位址，與已接受的純 IP 保留不符。修復限制重新解析
+  於 REDIR／TPROXY／TUN 透明入站；HTTP／SOCKS 等顯式代理請求即使已有 DNSMapping
+  仍保留所指定 IP。這是既有承諾的修復，沒有新增使用者要求。透明入站僅見目的 IP，
+  無法區分共用同 IP 的字面輸入與先前 DNS 查詢，此時仍按既有映射處理。
+  首次失敗與回驗由 localClash 的 `20261202-direct-clean-a546c31-001` run evidence 保存。
