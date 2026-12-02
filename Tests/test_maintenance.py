@@ -201,6 +201,28 @@ class MaintenanceTests(unittest.TestCase):
         m.replay(self.root, output)
         self.assertEqual(m.read_json(output / "report.json")["contract_scope"], self.lock["scope"])
 
+    def test_new_patch_can_record_user_task_without_fabricating_origin_commit(self):
+        registry = m.read_json(self.root / "Patches/registry.json")
+        info = registry[self.names[0]]
+        del info["origin_commit"]
+        info["origin_task"] = "01a23401-159c-7c50-a767-3975e2ec1815"
+        info["source_tasks"] = ["Docs/PATCH_INTENT_SOURCES.md#t13"]
+        self.save("Patches/registry.json", registry)
+        self.rehash()
+        m.verify(self.root)
+
+    def test_new_patch_requires_traceable_task_provenance(self):
+        registry = m.read_json(self.root / "Patches/registry.json")
+        info = registry[self.names[0]]
+        del info["origin_commit"]
+        self.save("Patches/registry.json", registry)
+        with self.assertRaisesRegex(m.MaintenanceError, "origin commit or task provenance"):
+            m.inputs(self.root)
+        info["origin_task"] = "01a23401-159c-7c50-a767-3975e2ec1815"
+        self.save("Patches/registry.json", registry)
+        with self.assertRaisesRegex(m.MaintenanceError, "task source references"):
+            m.inputs(self.root)
+
     def test_partial_candidate_cannot_omit_or_overlap_contracts(self):
         for included, pending in (([], ["SC-01"]), (["SC-01"], ["SC-01"]), (["unknown"], []), (["SC-01", "SC-01"], [])):
             with self.subTest(included=included, pending=pending):

@@ -1,0 +1,348 @@
+Origin-Task: 01a23401-159c-7c50-a767-3975e2ec1815
+Subject: DIRECT 先使用乾淨 DNS，服務不可用時才查既有 direct-nameserver。
+Contracts: DNS-01 DT-01
+Retire-When: 上游提供等價的 opt-in DIRECT 乾淨解析、主備失敗／取消／快取及真實目的地契約。
+
+Rebased-On: https://github.com/vernesong/mihomo/commit/d7c67333617e162f698a1339bb0b7fc9aa7547d6
+
+diff --git a/adapter/outbound/direct.go b/adapter/outbound/direct.go
+index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..e490fbd80d3aea3b4be9f1786610cb31c0d5faff 100644
+--- a/adapter/outbound/direct.go
++++ b/adapter/outbound/direct.go
+@@ -3,6 +3,7 @@ package outbound
+ import (
+ 	"context"
+ 	"fmt"
++	"net/netip"
+ 
+ 	"github.com/metacubex/mihomo/component/dialer"
+ 	"github.com/metacubex/mihomo/component/loopback"
+@@ -22,6 +23,7 @@ type DirectOption struct {
+ 
+ // DialContext implements C.ProxyAdapter
+ func (d *Direct) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
++	metadata = d.cleanDNSMetadata(metadata)
+ 	if err := d.loopBack.CheckConn(metadata); err != nil {
+ 		return nil, err
+ 	}
+@@ -50,8 +52,9 @@ func (d *Direct) ListenPacketContext(ctx context.Context, metadata *C.Metadata)
+ }
+ 
+ func (d *Direct) ResolveUDP(ctx context.Context, metadata *C.Metadata) error {
+-	if (!metadata.Resolved() || resolver.DirectHostResolver != resolver.DefaultResolver) && metadata.Host != "" {
+-		ip, err := resolveIPWithResolver(ctx, metadata.Host, d.prefer, resolver.DirectHostResolver)
++	target := d.cleanDNSMetadata(metadata)
++	if (!target.Resolved() || resolver.DirectHostResolver != resolver.DefaultResolver) && target.Host != "" {
++		ip, err := resolveIPWithResolver(ctx, target.Host, d.prefer, resolver.DirectHostResolver)
+ 		if err != nil {
+ 			return fmt.Errorf("can't resolve ip: %w", err)
+ 		}
+@@ -60,6 +63,20 @@ func (d *Direct) ResolveUDP(ctx context.Context, metadata *C.Metadata) error {
+ 	return nil
+ }
+ 
++func (d *Direct) cleanDNSMetadata(metadata *C.Metadata) *C.Metadata {
++	if d.Type() != C.Direct || metadata.DNSMode != C.DNSMapping || metadata.DNSMappingHost == "" {
++		return metadata
++	}
++	r, ok := resolver.DirectHostResolver.(interface{ DirectCleanEnabled() bool })
++	if !ok || !r.DirectCleanEnabled() {
++		return metadata
++	}
++	target := metadata.Clone()
++	target.Host = metadata.DNSMappingHost
++	target.DstIP = netip.Addr{}
++	return target
++}
++
+ func (d *Direct) IsL3Protocol(metadata *C.Metadata) bool {
+ 	return true // tell DNSDialer don't send domain to DialContext, avoid lookback to DefaultResolver
+ }
+diff --git a/config/config.go b/config/config.go
+index da62bc4077ef7057900edf72c530222dd9108a1c..2c1472cc2b9c78a0367b4e4ec050ec79a05fdb68 100644
+--- a/config/config.go
++++ b/config/config.go
+@@ -178,6 +178,7 @@ type DNS struct {
+ 	ProxyServerNameserver []dns.NameServer
+ 	ProxyServerPolicy     []dns.Policy
+ 	DirectNameServer      []dns.NameServer
++	DirectNameServerClean []dns.NameServer
+ 	DirectFollowPolicy    bool
+ }
+ 
+@@ -253,6 +254,7 @@ type RawDNS struct {
+ 	ProxyServerNameserver        []string                            `yaml:"proxy-server-nameserver" json:"proxy-server-nameserver"`
+ 	ProxyServerNameserverPolicy  *orderedmap.OrderedMap[string, any] `yaml:"proxy-server-nameserver-policy" json:"proxy-server-nameserver-policy"`
+ 	DirectNameServer             []string                            `yaml:"direct-nameserver" json:"direct-nameserver"`
++	DirectNameServerClean        []string                            `yaml:"direct-nameserver-clean" json:"direct-nameserver-clean"`
+ 	DirectNameServerFollowPolicy bool                                `yaml:"direct-nameserver-follow-policy" json:"direct-nameserver-follow-policy"`
+ }
+ 
+@@ -1483,6 +1485,9 @@ func parseDNS(rawCfg *RawConfig, ruleProviders map[string]P.RuleProvider) (*DNS,
+ 	if dnsCfg.DirectNameServer, err = parseNameServer(cfg.DirectNameServer, false, cfg.PreferH3); err != nil {
+ 		return nil, err
+ 	}
++	if dnsCfg.DirectNameServerClean, err = parseNameServer(cfg.DirectNameServerClean, false, cfg.PreferH3); err != nil {
++		return nil, fmt.Errorf("dns.direct-nameserver-clean: %w", err)
++	}
+ 	dnsCfg.DirectFollowPolicy = cfg.DirectNameServerFollowPolicy
+ 
+ 	if len(cfg.DefaultNameserver) == 0 {
+diff --git a/constant/metadata.go b/constant/metadata.go
+index 7c9751bdf37158495ee36ef094e2f5267aee6c26..28ae1781a5055eec6c14e248abf27907bda6d9c2 100644
+--- a/constant/metadata.go
++++ b/constant/metadata.go
+@@ -223,6 +223,8 @@ type Metadata struct {
+ 	RawDstAddr net.Addr `json:"-"`
+ 	// Only domain rule
+ 	SniffHost string `json:"sniffHost"`
++	// DNSMappingHost survives Pure only for an opt-in final DIRECT re-resolution.
++	DNSMappingHost string `json:"-"`
+ }
+ 
+ func (m *Metadata) RemoteAddress() string {
+@@ -286,6 +288,13 @@ func (m *Metadata) RuleHost() string {
+ func (m *Metadata) Pure() *Metadata {
+ 	if (m.DNSMode == DNSMapping || m.DNSMode == DNSHosts) && m.DstIP.IsValid() {
+ 		copyM := *m
++		if m.DNSMode == DNSMapping {
++			if m.Host != "" {
++				copyM.DNSMappingHost = m.Host
++			}
++		} else {
++			copyM.DNSMappingHost = ""
++		}
+ 		copyM.Host = ""
+ 		return &copyM
+ 	}
+diff --git a/dns/direct_clean.go b/dns/direct_clean.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..20cb4aa8a644adfb9719fb8a40a76b2dace5f6c4
+--- /dev/null
++++ b/dns/direct_clean.go
+@@ -0,0 +1,135 @@
++package dns
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"net/netip"
++	"time"
++
++	"github.com/metacubex/mihomo/component/resolver"
++	"github.com/metacubex/mihomo/log"
++
++	D "github.com/miekg/dns"
++)
++
++// DirectCleanEnabled is consumed only by the final DIRECT adapter. Intermediate
++// proxy groups must keep the client's real IP until an actual DIRECT is selected.
++func (r *Resolver) DirectCleanEnabled() bool {
++	return r != nil && r.directClean
++}
++
++func (r *Resolver) exchangeDirectClean(ctx context.Context, m *D.Msg) (*D.Msg, error) {
++	if err := ctx.Err(); err != nil {
++		return nil, err
++	}
++	if m.Question[0].Qtype == D.TypeAAAA && !r.ipv6 {
++		return handleMsgWithEmptyAnswer(m), nil
++	}
++	ctx, cancel := context.WithTimeout(ctx, resolver.DefaultDNSTimeout)
++	defer cancel()
++
++	// An explicit policy owns both its answer and its failure. In particular,
++	// private names and intentional negative replies must not escape to clean DNS.
++	if clients := r.matchPolicy(m); len(clients) != 0 {
++		return exchangeDirectSource(ctx, "policy", r.cache, clients, m)
++	}
++
++	cleanCtx := ctx
++	cleanCancel := func() {}
++	if len(r.fallback) != 0 {
++		deadline, _ := ctx.Deadline()
++		// There are two sequential stages. Reserve half the remaining request
++		// budget for the configured fallback rather than extending its deadline.
++		cleanCtx, cleanCancel = context.WithTimeout(ctx, time.Until(deadline)/2)
++	}
++	msg, cleanErr := exchangeDirectSource(cleanCtx, "clean", r.cache, r.main, m)
++	cleanCancel()
++	if err := ctx.Err(); err != nil {
++		return nil, errors.Join(err, cleanErr)
++	}
++	if cleanErr == nil {
++		return msg, nil
++	}
++	if len(r.fallback) == 0 {
++		return nil, fmt.Errorf("direct-nameserver-clean: %w", cleanErr)
++	}
++
++	domain := msgToDomain(m)
++	_, qtype := msgToQtype(m)
++	log.Warnln("[DNS] direct clean failed %s %s: %v; using direct-nameserver", domain, qtype, cleanErr)
++	msg, fallbackErr := exchangeDirectSource(ctx, "direct-nameserver", r.directFallbackCache, r.fallback, m)
++	if err := ctx.Err(); err != nil {
++		fallbackErr = errors.Join(err, fallbackErr)
++	}
++	if fallbackErr != nil {
++		return nil, fmt.Errorf("direct-nameserver-clean: %w; direct-nameserver: %w", cleanErr, fallbackErr)
++	}
++	return msg, nil
++}
++
++func exchangeDirectSource(ctx context.Context, source string, cache dnsCache, clients []dnsClient, m *D.Msg) (*D.Msg, error) {
++	if err := ctx.Err(); err != nil {
++		return nil, err
++	}
++	q := m.Question[0]
++	if msg, expires, hit := getMsgFromCache(cache, q); hit && expires.After(time.Now()) {
++		updateMsgTTL(msg, uint32(time.Until(expires).Seconds()))
++		log.Debugln("[DNS] direct source=%s cache hit %s --> %s", source, q.String(), msgToLogString(msg))
++		return msg, nil
++	}
++	msg, cacheable, err := batchExchange(ctx, clients, m)
++	if ctxErr := ctx.Err(); ctxErr != nil {
++		return nil, ctxErr
++	}
++	if err != nil {
++		return nil, err
++	}
++	if cacheable {
++		putMsgToCache(cache, q, msg)
++	}
++	log.Debugln("[DNS] direct source=%s %s --> %s", source, q.String(), msgToLogString(msg))
++	return msg, nil
++}
++
++func (r *Resolver) lookupDirectCleanIP(ctx context.Context, host string, primaryIPv4 bool) ([]netip.Addr, error) {
++	if !r.ipv6 {
++		return r.lookupIP(ctx, host, D.TypeA)
++	}
++	ctx, cancel := context.WithCancel(ctx)
++	defer cancel()
++	type ipResult struct {
++		ips []netip.Addr
++		err error
++	}
++	v6 := make(chan ipResult, 1)
++	go func() {
++		ips, err := r.lookupIP(ctx, host, D.TypeAAAA)
++		v6 <- ipResult{ips, err}
++	}()
++	ips, v4Err := r.lookupIP(ctx, host, D.TypeA)
++	if primaryIPv4 && v4Err == nil {
++		return ips, nil
++	}
++	var wait <-chan time.Time
++	if v4Err == nil {
++		delay := r.ipv6Timeout
++		if delay == 0 {
++			delay = 100 * time.Millisecond
++		}
++		timer := time.NewTimer(delay)
++		defer timer.Stop()
++		wait = timer.C
++	}
++	select {
++	case res := <-v6:
++		if len(ips) != 0 || len(res.ips) != 0 {
++			return append(ips, res.ips...), nil
++		}
++		return nil, errors.Join(fmt.Errorf("A: %w", v4Err), fmt.Errorf("AAAA: %w", res.err))
++	case <-wait:
++		return ips, nil
++	case <-ctx.Done():
++		return nil, ctx.Err()
++	}
++}
+diff --git a/dns/resolver.go b/dns/resolver.go
+index b8742f244cb8bde878eaaf18260ee58568eac222..45fc552be15dbf4bece3678fa9996e5f292b97e0 100644
+--- a/dns/resolver.go
++++ b/dns/resolver.go
+@@ -48,9 +48,14 @@ type Resolver struct {
+ 	cache                 dnsCache
+ 	policy                []dnsPolicy
+ 	defaultResolver       *Resolver
++	directClean           bool
++	directFallbackCache   dnsCache
+ }
+ 
+ func (r *Resolver) LookupIPPrimaryIPv4(ctx context.Context, host string) (ips []netip.Addr, err error) {
++	if r != nil && r.directClean {
++		return r.lookupDirectCleanIP(ctx, host, true)
++	}
+ 	ch := make(chan []netip.Addr, 1)
+ 	go func() {
+ 		defer close(ch)
+@@ -75,6 +80,9 @@ func (r *Resolver) LookupIPPrimaryIPv4(ctx context.Context, host string) (ips []
+ }
+ 
+ func (r *Resolver) LookupIP(ctx context.Context, host string) (ips []netip.Addr, err error) {
++	if r != nil && r.directClean {
++		return r.lookupDirectCleanIP(ctx, host, false)
++	}
+ 	ch := make(chan []netip.Addr, 1)
+ 	go func() {
+ 		defer close(ch)
+@@ -153,6 +161,9 @@ func (r *Resolver) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.Msg, e
+ 	if len(m.Question) == 0 {
+ 		return nil, errors.New("should have one question at least")
+ 	}
++	if r.directClean {
++		return r.exchangeDirectClean(ctx, m)
++	}
+ 	continueFetch := false
+ 	defer func() {
+ 		if continueFetch || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+@@ -394,6 +405,9 @@ func (r *Resolver) ClearCache() {
+ 	if r != nil && r.cache != nil {
+ 		r.cache.Clear()
+ 	}
++	if r != nil && r.directFallbackCache != nil {
++		r.directFallbackCache.Clear()
++	}
+ }
+ 
+ func (r *Resolver) ResetConnection() {
+@@ -473,6 +487,7 @@ type Config struct {
+ 	Default              []NameServer
+ 	ProxyServer          []NameServer
+ 	DirectServer         []NameServer
++	DirectCleanServer    []NameServer
+ 	DirectFollowPolicy   bool
+ 	IPv6                 bool
+ 	IPv6Timeout          uint
+@@ -614,13 +629,19 @@ func NewResolver(config Config) (rs Resolvers) {
+ 		}
+ 	}
+ 
+-	if len(config.DirectServer) != 0 {
++	if len(config.DirectServer) != 0 || len(config.DirectCleanServer) != 0 {
+ 		rs.DirectResolver = &Resolver{
+ 			ipv6:        config.IPv6,
+ 			main:        cacheTransform(config.DirectServer),
+ 			cache:       config.newCache(),
+ 			ipv6Timeout: time.Duration(config.IPv6Timeout) * time.Millisecond,
+ 		}
++		if len(config.DirectCleanServer) != 0 {
++			rs.DirectResolver.directClean = true
++			rs.DirectResolver.main = cacheTransform(config.DirectCleanServer)
++			rs.DirectResolver.fallback = cacheTransform(config.DirectServer)
++			rs.DirectResolver.directFallbackCache = config.newCache()
++		}
+ 		if config.DirectFollowPolicy {
+ 			rs.DirectResolver.policy = r.policy
+ 		}
+diff --git a/hub/executor/executor.go b/hub/executor/executor.go
+index a169774f0d961ecbff4c8ca18135e6d3dbc9c7ae..835bc361e54e004ebf598a80804c1c379d0c2b43 100644
+--- a/hub/executor/executor.go
++++ b/hub/executor/executor.go
+@@ -265,6 +265,7 @@ func updateDNS(c *config.DNS, generalIPv6 bool) {
+ 		ProxyServer:          c.ProxyServerNameserver,
+ 		ProxyServerPolicy:    c.ProxyServerPolicy,
+ 		DirectServer:         c.DirectNameServer,
++		DirectCleanServer:    c.DirectNameServerClean,
+ 		DirectFollowPolicy:   c.DirectFollowPolicy,
+ 		CacheAlgorithm:       c.CacheAlgorithm,
+ 		CacheMaxSize:         c.CacheMaxSize,

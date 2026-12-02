@@ -32,6 +32,23 @@
       "env": {
         "CGO_ENABLED": "0"
       }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./config",
+        "./dns",
+        "./tunnel",
+        "-run",
+        "^TestDirectClean",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
     }
   ],
   "shared": [
@@ -52,6 +69,7 @@
         "./common/net",
         "./tunnel/statistic",
         "./component/smart/tcpstats",
+        "./config",
         "./dns",
         "-count=1",
         "-v"
@@ -80,6 +98,7 @@
         "./common/net",
         "./tunnel/statistic",
         "./component/smart/tcpstats",
+        "./config",
         "./dns",
         "-count=1"
       ],
@@ -138,6 +157,7 @@
         "./common/net",
         "./tunnel/statistic",
         "./component/smart/tcpstats",
+        "./config",
         "./dns",
         "-count=1",
         "-v"
@@ -344,6 +364,25 @@
         "-buildvcs=false",
         "./...",
         "-count=1"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "direct-clean": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./config",
+        "./dns",
+        "./tunnel",
+        "-run",
+        "^(TestDirectClean|TestTCPPreservesDNSMappedDestination)",
+        "-count=1",
+        "-v"
       ],
       "env": {
         "CGO_ENABLED": "0"

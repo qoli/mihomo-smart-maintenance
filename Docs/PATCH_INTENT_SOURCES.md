@@ -379,3 +379,35 @@ truncated_sessions=0；其餘關聯由原取證補齊。新建五個 shadow，�
 T12 原設計授權與 Git 實作關聯成立，最後 commit 的工具輸出／接手 thread 未定位。
 此外 ASN／一般跨協定 winner、root probe 與各種數值門檻的獨立使用者優劣決策未獲證實。
 這些應在未來重構時帶著證據重新評估，不用現行測試倒推成永久需求。
+
+
+<a id="t13"></a>
+### T13：明確啟用 DIRECT 乾淨 DNS，失敗才查既有 DIRECT DNS
+
+Thread：`01a23401-159c-7c50-a767-3975e2ec1815`，來源標題「調查新增乾淨 DNS Key 方案」。
+Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenance`。
+本次完整關聯 rollout：
+`/Users/ronnie/.codex/sessions/2026/12/02/rollout-2026-12-02T07-46-56-01a23401-159c-7c50-a767-3975e2ec1815.jsonl`。
+
+- **使用者明示與接受設計：** 2026-12-02 07:56:22（Asia/Shanghai）貼出兩個經 DNSProxy 的
+  DoH 與 ECS override、既有 AliDNS direct-nameserver、follow-policy: true，並表示
+  「這是符合我期待的direct-nameserver-clean設計。我接受你的建議行為表達。」
+  [原文第 183 行](/Users/ronnie/.codex/sessions/2026/12/02/rollout-2026-12-02T07-46-56-01a23401-159c-7c50-a767-3975e2ec1815.jsonl:183)。
+- **接受的提案範圍：** 07:53:54 的 [提案第 174 行](/Users/ronnie/.codex/sessions/2026/12/02/rollout-2026-12-02T07-46-56-01a23401-159c-7c50-a767-3975e2ec1815.jsonl:174)
+  包含未設定不改舊行為、policy 保有結果／錯誤、兩階段查詢、服務失敗才備援、有效
+  NXDOMAIN／NODATA 與取消不回退、保留實際來源／兩邊錯誤，及為 redir-host 加上實際
+  DIRECT 才重新解析 DNSMapping 的例外；代理、明確 hosts、純 IP 繼續保留目的地。
+- **原始問題證據：** 使用者要求先讀另一任務 `01a1ceff-f0cf-7932-85d1-ac87f5d0514a`
+  的最新回答，再完成代碼現狀調查。該任務 07:32 的回答見原 rollout 第 18039 行；
+  本輪現況實驗留在 `.runtime/dns-clean-research-20261202-001/`。
+  名單缺口、DNS 回覆分歧與固定 IP 後的 TLS reset 是分開的觀測，不能宣稱新 DNS Key
+  已處理後者，也不能把當時實機狀態當成本輪產品驗收。
+- **實作選擇與限制：** 在各來源內沿用 DNS client 競速，來源快取分離並每次優先查乾淨
+  來源；沿用原請求／DNS 時限並為第二階段保留時間。這些是本次實作，不是使用者逐項
+  指定的 helper、時間公式或數值。完整取證與驗證留在 `.runtime/direct-clean-001/`。
+  首次實作時沒有提交、發布、安裝或修改正式 router 的授權；registry 的 origin_task 追溯至此
+  任務，不冒用上游或維護基準 SHA 當作尚未存在的功能提交。
+- **後續授權：** 2026-12-02 08:19:47 使用者要求「git commit 後，在 IStore 環境驗收核心」
+  （[原文第 575 行](/Users/ronnie/.codex/sessions/2026/12/02/rollout-2026-12-02T07-46-56-01a23401-159c-7c50-a767-3975e2ec1815.jsonl:575)）。
+  本輪提交限於此功能，驗收使用可拋棄 iStoreOS QEMU 與正式產品入口；發布與正式 router
+  安裝不由此指令隱含授權。提交及驗收結果由直接 Git 輸出與本輪 run evidence 擁有。

@@ -342,5 +342,31 @@
       "tunnel/statistic/tracker.go"
     ],
     "adaptation_evidence": "首次移植對照可取得備援 DNS，但原 TLS socket 超過查詢預算；握手租用只維持到 GotConn，取消時標記為 query cancellation，不寫節點失敗／假成功統計。race 首輪發現逾時還原 DNS ID 與背景 Pack 共用訊息；主／備援在啟動前各自複製 request。首次 hosted 矩陣發現 context.AfterFunc 不存在於固定 Go 1.20 SDK；改用直接上游已有的 common/contextutils.AfterFunc，沿用其 Go 1.20 相容實作與新版標準函式；握手契約保留取消釋放、GotConn 後串流及 stop 不等待 Close。"
+  },
+  "0019-prefer-clean-direct-dns.patch": {
+    "origin_task": "01a23401-159c-7c50-a767-3975e2ec1815",
+    "purpose": "明確啟用 DIRECT 乾淨 DNS 主備；policy 保有結果／失敗，只有解析服務不可用才查原 direct-nameserver。實際 DIRECT 可重查 DNSMapping 域名，代理與明確 hosts／純 IP 保留目的地。",
+    "contracts": [
+      "DNS-01",
+      "DT-01"
+    ],
+    "retire_when": "直接上游提供等價的 opt-in DIRECT 乾淨解析、主備失敗／取消／分離快取，以及實際 TCP／UDP 與代理目的地契約。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "config/config.go",
+      "hub/executor/executor.go",
+      "dns",
+      "constant/metadata.go",
+      "adapter/outbound/direct.go",
+      "component/resolver",
+      "component/dialer",
+      "tunnel/tunnel.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a19",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t13"
+    ],
+    "test_suite": "direct-clean"
   }
 }

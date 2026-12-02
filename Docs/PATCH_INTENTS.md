@@ -14,7 +14,7 @@
 
 ## 閱讀與責任
 
-root 的 [series](../Patches/Mihomo/series) 是唯一活躍集合，現有 14 份 Alpha 適配 Patch。
+root 的 [series](../Patches/Mihomo/series) 是唯一活躍集合，包含 Alpha 適配與後續明示需求。
 初始 14 份歷史 Patch 由 Git 固定提交保存，下表 H 項目連至該歷史版本；不再維護第二套活躍 stack。
 以下 H／A 是文件中的身分，A 沿用 Alpha 適配身分並已移至 root；數字沿用各自檔名。
 兩份同號 Patch 不必承擔相同責任，現行套用順序只由 root series 決定。
@@ -33,7 +33,7 @@ localClash 擁有訂閱、池準備及 runtime，LuCI 擁有 OpenWrt 接管。�
 Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新評估。上游等價時優先縮小或退出，
 保留真正可觀察的契約；需求改變時記錄具體決定，不用刪測試冒充等價。
 
-## 28 個 series 項目的關聯索引
+## series 項目的關聯索引
 
 來源 T 編號指向原始任務；適配 M01 只說明 2026-12-01 的候選重建，不替代原始需求。
 契約的現行行為與限制由 [root](../Contracts/contracts.json) 擁有；
@@ -69,6 +69,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A10：Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch](../Patches/Mihomo/0010-monitor-and-cool-scoped-exits.patch) | T01、T05、T06、T11、T12、M01 | SC-01、02、03、04、05 | H03、07、08、13、14；[候選差異](#a10) |
 | [A11：Patches/Mihomo/0011-observe-connection-phases.patch](../Patches/Mihomo/0011-observe-connection-phases.patch) | T01、M01 | SC-05 | H03；[候選差異](#a11) |
 | [A12：Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch](../Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | T03、M01 | SC-03、05、06 | H05；[候選差異](#a12) |
+| [A19：Patches/Mihomo/0019-prefer-clean-direct-dns.patch](../Patches/Mihomo/0019-prefer-clean-direct-dns.patch) | [T13](PATCH_INTENT_SOURCES.md#t13) | DNS-01、DT-01 | 使用者接受的 [DIRECT 乾淨 DNS 主備](#a19)；明確 opt-in 的目的 IP 例外 |
 
 ## 歷史責任的設計邊界
 
@@ -377,3 +378,22 @@ Go 1.20 發布目標也必須保留相同握手歸屬；不能依賴 Go 1.21 才
 必要原文引用和後續決定。不要累積另一份版本／發布表，也不要將整段對話存入 Git。
 實際 stack 改變仍按 [MAINTENANCE](MAINTENANCE.md#原始意圖追溯) 同步可執行 metadata
 與適用證據；本索引不是新的執行 registry。
+
+
+<a id="a19"></a>
+### A19：DIRECT 乾淨 DNS 主備與明確啟用的重新解析
+
+T13 起因是非中國網站不一定在 geolocation-!cn 名單內，DIRECT 的本機 DNS 又可能與經代理
+核對的解析結果不同。使用者明示新增 direct-nameserver-clean，並接受 policy 優先、乾淨
+來源先查、服務不可用才回 direct-nameserver、有效負面答案不回退、取消停止與錯誤可診斷。
+乾淨是使用者指定的來源／通道，核心不宣稱自動辨識污染；DNS 改善不承諾修復 TLS reset。
+
+只接解析器不能涵蓋現行 redir-host，因此使用者一併接受 DT-01 的 opt-in 例外：Pure 保留
+供實際 DIRECT 使用的映射域名，僅在新 Key 非空且最後選到 DIRECT 時恢復重新解析。
+代理仍傳原 IP，明確 hosts／純 IP 不因此改址；DNS bootstrap 保持獨立，避免自己解析自己。
+source 快取、並發執行方式與時間分配是實作選擇；兩階段不能競速、越過 policy、無限延長
+原請求，或在取消後開始備援。所有產品設定／模板與核心選擇仍由 localClash 擁有。
+
+來源採任務身分登記，首次登記時尚無功能提交，不捏造 origin_commit；registry 支援具
+來源引用的 origin_task。後續提交與 iStoreOS 驗收授權見 T13。上游在相同設定／故障／取消／恢復及真實 TCP／UDP、代理目的地
+契約等價時可以退出 Patch；測試獨立保留，不以 helper 名稱或目前快取形狀限制上游改進。

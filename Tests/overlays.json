@@ -80,5 +80,21 @@
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_target_policy_test.go",
     "destination": "adapter/outboundgroup/smart_target_policy_test.go"
+  },
+  {
+    "source": "Tests/Contracts/config/direct_clean_test.go",
+    "destination": "config/direct_clean_test.go"
+  },
+  {
+    "source": "Tests/Contracts/dns/direct_clean_test.go",
+    "destination": "dns/direct_clean_test.go"
+  },
+  {
+    "source": "Tests/Contracts/dns/direct_clean_wire_test.go",
+    "destination": "dns/direct_clean_wire_test.go"
+  },
+  {
+    "source": "Tests/Contracts/tunnel/direct_clean_test.go",
+    "destination": "tunnel/direct_clean_test.go"
   }
 ]

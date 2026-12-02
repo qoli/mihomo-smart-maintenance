@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,7 +107,15 @@ def inputs(root):
         if any(not set(info["contracts"]).issubset(included) for info in registry.values()):
             raise MaintenanceError("a patch implements a contract outside the candidate scope")
     for name, info in registry.items():
-        full_sha(info["origin_commit"])
+        if "origin_commit" in info:
+            full_sha(info["origin_commit"])
+        else:
+            try:
+                uuid.UUID(info.get("origin_task", ""))
+            except (ValueError, TypeError, AttributeError) as error:
+                raise MaintenanceError(f"missing origin commit or task provenance for {name}") from error
+            if not info.get("source_tasks"):
+                raise MaintenanceError(f"missing task source references for {name}")
         if not info["contracts"] or not set(info["contracts"]).issubset(contracts):
             raise MaintenanceError(f"unknown or absent contracts for {name}")
         if not info["retire_when"]:

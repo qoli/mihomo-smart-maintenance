@@ -12,3 +12,4 @@
 0010-monitor-and-cool-scoped-exits.patch
 0011-observe-connection-phases.patch
 0012-recover-query-scoped-smart-doh.patch
+0019-prefer-clean-direct-dns.patch
