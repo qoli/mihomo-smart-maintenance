@@ -1,3 +1,7 @@
+[LocalClash LuCI](https://github.com/qoli/localclash-luci) · [LocalClash](https://github.com/qoli/localClash)
+
+LocalClash LuCI 是 LocalClash 的 OpenWrt 網頁管理介面，讓你在路由器後台設定與管理 Mihomo 代理服務。
+
 # Mihomo Smart maintenance
 
 面向 `vernesong/mihomo` 的 `Alpha`，以固定上游 SHA、可重播 Patch 與獨立契約測試
