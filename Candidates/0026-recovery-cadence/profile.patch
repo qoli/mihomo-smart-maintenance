@@ -1,0 +1,191 @@
+diff --git a/Contracts/contracts.json b/Contracts/contracts.json
+index dc10994035e46cc7da00cbef4c36a0f3717cf657..b5b32025d13267a11548fefe05587e7a94c837db 100644
+--- a/Contracts/contracts.json
++++ b/Contracts/contracts.json
+@@ -18,7 +18,7 @@
+       "component/smart",
+       "constant/metadata.go"
+     ],
+-    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。",
++    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0026 實驗於普通批全數失敗且同一目的仍有撥號需求時提前下一批。若出口稍後才恢復，可能錯過原排程的檢查。",
+     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+     "candidate_disposition": "adapted",
+     "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02",
+@@ -32,7 +32,7 @@
+       "common/callback",
+       "adapter/outbound/http.go"
+     ],
+-    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。 TCP winner 快取失效與節點失敗記帳分開：caller／核心／adapter 建連逾時可失效對應 winner，仍不計節點失敗。 HTTP CONNECT 5xx 群組觸發可先核實本次出口的健康 URL，失敗、混合或其他傳輸錯誤沿用全 provider 檢查。 單一候選建連逾時可觸發其他成員的健康 URL 重測，同時逾時共用一批；手動選定、明確取消及已有合資格健康替代成員均不觸發此重測。",
++    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。 TCP winner 快取失效與節點失敗記帳分開：caller／核心／adapter 建連逾時可失效對應 winner，仍不計節點失敗。 HTTP CONNECT 5xx 群組觸發可先核實本次出口的健康 URL，失敗、混合或其他傳輸錯誤沿用全 provider 檢查。 單一候選建連逾時可觸發其他成員的健康 URL 重測，同時逾時共用一批；手動選定、明確取消及已有合資格健康替代成員均不觸發此重測。 0026 提前批占用該故障下一次逾時的探測，重疊回報只扣一次；全批尚在等待或已達期限時不借用下一批。",
+     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
+     "candidate_disposition": "adapted",
+     "source_status": "adopted"
+diff --git a/Docs/PATCH_INTENTS.md b/Docs/PATCH_INTENTS.md
+index 290c0b785269f1f61dd446ebc6cd1461fa24b54f..c3487c51585324944ce13ba624bc2e15c88b8967 100644
+--- a/Docs/PATCH_INTENTS.md
++++ b/Docs/PATCH_INTENTS.md
+@@ -76,6 +76,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新
+ | [A23 0023-index-smart-members-and-sort-indices.patch](../Patches/Mihomo/0023-index-smart-members-and-sort-indices.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-02 | [維護意圖](#a23) |
+ | [A24 0024-recheck-stale-smart-alternates-after-singleton-timeout.patch](../Patches/Mihomo/0024-recheck-stale-smart-alternates-after-singleton-timeout.patch) | [T16](PATCH_INTENT_SOURCES.md#t16) | SC-02, SC-03 | [維護意圖](#a24) |
+ | [A25 0025-prefer-prior-url-success-in-first-recovery-cohort.patch](../Patches/Mihomo/0025-prefer-prior-url-success-in-first-recovery-cohort.patch) | [T17](PATCH_INTENT_SOURCES.md#t17) | SC-02, SC-03 | [維護意圖](#a25) |
++| [A26 0026-advance-smart-recovery-batch-on-live-demand.patch](../Patches/Mihomo/0026-advance-smart-recovery-batch-on-live-demand.patch) | [T18](PATCH_INTENT_SOURCES.md#t18) | SC-02, SC-03 | [維護意圖](#a26) |
+
+ ## 歷史責任的設計邊界
+
+@@ -464,3 +465,9 @@ HTTP proxy 對 CONNECT 回 5xx，能確認當次代理有回應，目標可達
+ 在單一自動 TCP 候選逾時且沒有健康替代出口時，群組首批重測在交錯分段優先挑同一健康 URL 留有成功紀錄的合資格成員。分成十段時，五段採用歷史偏好，另外五段維持普通輪替。當優先探測的成員排在原游標前方時，下一批從被略過的位置繼續。原目的在此次故障後開始的自動 TCP 撥號成功，或 provider 成員世代改變，才重新啟用首批偏好。
+
+ 歷史偏好可能讓無紀錄的恢復者多等一批。上游以同等探測預算提供此行為並通過 `recovery-prior` 的同 URL 歷史、故障期間輪替及重啟條件回歸時，可退役 A25。
++
++<a id="a26"></a>
++
++### A26 在有請求等待時提前下一批恢復探測
++
++當普通重測全數失敗，與該批相符的自動 TCP 撥號可提前一批普通輪替。原出口繼續撥號。下一次同一故障的合資格逾時扣回該批，群組仍共用一個執行中的恢復批次。此安排把部分探測集中在較短的時間內，可能錯過稍後恢復的出口。
+diff --git a/Docs/PATCH_INTENT_SOURCES.md b/Docs/PATCH_INTENT_SOURCES.md
+index e2f322d1759618a2281adc76848bc8f2bedcb282..20d99e60326dd64fcf085d2fd587ac7d012cf4a8 100644
+--- a/Docs/PATCH_INTENT_SOURCES.md
++++ b/Docs/PATCH_INTENT_SOURCES.md
+@@ -472,3 +472,9 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
+ 2026-12-04 04:34（Asia/Shanghai），使用者看過 iStoreOS VM 對照後明確要求採用 0025，接受 P95 改善未達原訂 5 秒的結果。主組 8 案在 30 秒內恢復的數量由 3 增至 6，另 20 組配對的 P50 由 10.134 秒降至 2.570 秒，P95 由 15.219 秒降至 15.174 秒。唯一恢復者沒有同 URL 歷史時，兩種規模的對照均多等約 5.04 秒。兩組暖機 P95 也略超出基線重跑的比較範圍。原實驗保留其預設門檻及量測結果，此次決定採用該版來源。[使用者採用決定](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T04-34-25-01a23cb4-45f3-7a21-afc3-2d4922534fdf_01a23d9d-8dff-7242-beb3-006a7d2b990e.jsonl:8)
+
+ 受測基線為 `1f6149906947095db4c03ca3e1e103c5419e5b85`，實驗與逐案紀錄見 `.runtime/smart-recovery-prior-20261204-001/report.md` 及 localClash 的 `.runtime/istoreos-acceptance/smart-prior-20261204/oracle/report.md`。本次根目錄來源重播及建置證據保存在 `.runtime/smart-prior-adoption-20261204-001/`。
++
++<a id="t18"></a>
++
++### T18 在 iStoreOS 對照 0025 與提前探測的候選
++
++2026-12-04（Asia/Shanghai），使用者要求按已固定的目標實作 0026，與 0025 在 iStoreOS VM 配對測試。設計與原資料見 `.runtime/smart-recovery-cadence-objective-20261204/objective.md`；基線維護提交 `4ff529b2317b083dd121af37bc660ad5500b540b`。實驗使用原 8 案、20 案及兩種規模的早／晚恢復對照。
+diff --git a/Patches/Mihomo/series b/Patches/Mihomo/series
+index 7bb4137aeb407dc896b3517a36d06c6894871042..995a8ccb074568f06bb7aedb3e8cfa8fde030694 100644
+--- a/Patches/Mihomo/series
++++ b/Patches/Mihomo/series
+@@ -19,3 +19,4 @@
+ 0023-index-smart-members-and-sort-indices.patch
+ 0024-recheck-stale-smart-alternates-after-singleton-timeout.patch
+ 0025-prefer-prior-url-success-in-first-recovery-cohort.patch
++0026-advance-smart-recovery-batch-on-live-demand.patch
+diff --git a/Patches/manifest.sha256 b/Patches/manifest.sha256
+index b6b1aacb1f23e21c6f26037937f122ba433d3f6c..44be33145679e0b178881b10ecf70c0d43569a55 100644
+--- a/Patches/manifest.sha256
++++ b/Patches/manifest.sha256
+@@ -1,4 +1,4 @@
+-648f6aa34091048391dee5dac80b9bc25c9e06f7e9895e41f7b0f9a82a01e56b  Contracts/contracts.json
++92fa7cb06837efed5c15acf61c111b539015f311324fd548fcd68b3ac3cc6b40  Contracts/contracts.json
+ b4801f59143a8622006275baca34962caa63f9dd624c365be026c7ae26d1b060  Patches/Mihomo/0004-preserve-dns-mapped-tcp-destination.patch
+ 8e95b0d990d74713d3b66cf54acaa66dc8c17e31780225584af759f4fe34c603  Patches/Mihomo/0006-keep-model-updates-scheduled.patch
+ cfab72497a87191f91a788a907f98b79dc554fc3cb0940184a74511b79701c22  Patches/Mihomo/0007-coordinate-successful-elections.patch
+@@ -20,8 +20,9 @@ abd99ae82f5d0f97f908043789e0d7f60287e5025541ebe71c90ac4a6c3a8332  Patches/Mihomo
+ 69856b6f24cbb113c6daf6fd27f8e0a1f8900c1957fc08959efe9168955f389a  Patches/Mihomo/0023-index-smart-members-and-sort-indices.patch
+ 759cc43eb0289a13fcf64de4b04fc1e747037bf3f7f2699b5514ead27fd00303  Patches/Mihomo/0024-recheck-stale-smart-alternates-after-singleton-timeout.patch
+ dac4e2f1346098a4fc9b17b1cd97844bb1554d27033df44d1681b75701263e02  Patches/Mihomo/0025-prefer-prior-url-success-in-first-recovery-cohort.patch
+-945c80b4ee73c28f966e00237bea81275e817f0d17bc8f90c746a5c4065e737d  Patches/Mihomo/series
+-7b14c1ed8e45a3ba315ca79d2324e46008e92856aab35a487d3a5f6ed3a5ff5d  Patches/registry.json
++04b4fef87b306524d6e18868f2ad461101aaf6e136288f7cb15036170629c9da  Patches/Mihomo/0026-advance-smart-recovery-batch-on-live-demand.patch
++712812f2c7d5d5c7a05c7eaade6ff275d6be312c3f6e27834a29f08ce3cb59ad  Patches/Mihomo/series
++50f538695ad42ce1dc31041ffbec7e1ed8a21615217c6c4eb95f530cf3b9a1bf  Patches/registry.json
+ 8dbedf41b712c75c1cfc0901e270bb3e55aa2ccf586b0869a1aee28bba876237  Tests/Contracts/adapter/outboundgroup/smart_active_monitor_test.go
+ 6ec22e0c31f453206ff9ccdf9187b0aa84ab2b4fbacd54b0cf55df5e85a89674  Tests/Contracts/adapter/outboundgroup/smart_consumer_test.go
+ 7cf2b2c5f7f468b904857cd94799f979489fe69e7c594f0ce54341400b7ea550  Tests/Contracts/adapter/outboundgroup/smart_contract_helpers_test.go
+@@ -30,6 +31,7 @@ f436f2a98fe7bbf5978cc178161a720d1d1cb58acc771deef4df029947ae952e  Tests/Contract
+ 934842dfa5c905fcd2d3e448a85a8906a52ca1455659ea62bbe4af7b5a1cec69  Tests/Contracts/adapter/outboundgroup/smart_health_recovery_test.go
+ 1becbd4a456f43fa69a43a0bf3cab569a23b6ebb49bc3323d98fa6b957ea9f9c  Tests/Contracts/adapter/outboundgroup/smart_large_group_test.go
+ b1ec8b3bd153f146245544d6c44d58891cc0c59766152f0e4ec8281f6678e1d5  Tests/Contracts/adapter/outboundgroup/smart_observability_test.go
++6ea54bfee78d67190481059ea00dd321a58a93c298ff86d6cae12d37ef46effc  Tests/Contracts/adapter/outboundgroup/smart_recovery_cadence_test.go
+ cb4a10e62d0ad1a87c2bd2d0ff188df4da138be60b2ae330166db9bed1dea661  Tests/Contracts/adapter/outboundgroup/smart_recovery_prior_test.go
+ f43833ff6fd58d21ef3b4a0b52a2f33a8f0c773e1c629a825cc837b456ba8ea8  Tests/Contracts/adapter/outboundgroup/smart_selection_family_test.go
+ 4fe38135cdafa7144bb55567f78aa9d054af884ec198e806b5ed340b19955b4c  Tests/Contracts/adapter/outboundgroup/smart_selection_test.go
+@@ -51,6 +53,6 @@ f4c16f2a6a9b06e0fa2a34df60bc9fc182ccb9a71187ad5c15eff3496268db28  Tests/Contract
+ f787f67c6af7463e061ad4e3ecbae22ebb838c2df78216fde9a4f86b1572c1ae  Tests/Contracts/testdata/maintenance/run_localclash_consumer.py
+ 4963f53f705332fc919d617fb3d845cb2a1a0750366d0e57bd7a0f31ccea81a8  Tests/Contracts/tunnel/direct_clean_test.go
+ a3796e4e2831cd19ee1ae637b4df809615041abad8f210a0f2f09bc1c220e493  Tests/Contracts/tunnel/tcp_destination_test.go
+-2e917cde74f9a0f5efd44469655b6f472da84d61e3c153cf83d51657813b2123  Tests/commands.json
+-02ff70c52c78cb5e980ca03ccdb0982fcdac2bcf14e0d0a0946761c5f41cd403  Tests/overlays.json
+-0831fe2a9fb85ab0ab5843ab7977f309ae7bc7a832df92eb4283ce4d019cbc23  Upstream.lock.json
++0ef1e20dba49dc489bb2278d2030623b805cdf2ee57170dafedeac9b3e3a6e58  Tests/commands.json
++12155e73b769c29ab782c916a5d06306a08d12fdc2763935417487fd6b05262e  Tests/overlays.json
++e75a9c11ac379080a1d8d6528f8e0c47baa3871c35744258a9350759f82e6d31  Upstream.lock.json
+diff --git a/Patches/registry.json b/Patches/registry.json
+index a6a3ff0f05c40a8be45074965974eae8a204a834..d81e9192a308a71c17c98a4314a10b443a51639b 100644
+--- a/Patches/registry.json
++++ b/Patches/registry.json
+@@ -502,5 +502,25 @@
+     ],
+     "test_suite": "recovery-prior",
+     "evidence_directory": ".runtime/smart-recovery-prior-20261204-001"
++  },
++  "0026-advance-smart-recovery-batch-on-live-demand.patch": {
++    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
++    "purpose": "同一自動 TCP 目的仍有撥號需求且普通重測全敗時，將下一批普通游標探測提前，扣抵同一故障的下一次合資格逾時。",
++    "contracts": [
++      "SC-02",
++      "SC-03"
++    ],
++    "retire_when": "上游能在可比探測負載下提早恢復，並保留單批共用、範圍隔離與普通游標的契約。",
++    "status": "new-user-authorized-behavior",
++    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
++    "watch_paths": [
++      "adapter/outboundgroup"
++    ],
++    "intent": "Docs/PATCH_INTENTS.md#a26",
++    "source_tasks": [
++      "Docs/PATCH_INTENT_SOURCES.md#t18"
++    ],
++    "test_suite": "recovery-cadence",
++    "evidence_directory": ".runtime/smart-recovery-cadence-0026-001"
+   }
+ }
+diff --git a/Tests/commands.json b/Tests/commands.json
+index df5795f2b231e27e585dd4a4819e9b6c9aa770fc..63e924b2d8374161b63045f98c0800aa69fa2555 100644
+--- a/Tests/commands.json
++++ b/Tests/commands.json
+@@ -457,5 +457,22 @@
+         "CGO_ENABLED": "0"
+       }
+     }
++  ],
++  "recovery-cadence": [
++    {
++      "argv": [
++        "go",
++        "test",
++        "-buildvcs=false",
++        "./adapter/outboundgroup",
++        "-run",
++        "^TestSmartRecoveryCadence",
++        "-count=1",
++        "-v"
++      ],
++      "env": {
++        "CGO_ENABLED": "0"
++      }
++    }
+   ]
+ }
+diff --git a/Tests/overlays.json b/Tests/overlays.json
+index 46f4253822420e5f2123ad3eff9b7d81feeb2771..daef8075131787bc46d6e84963bd07e31f5c2d3e 100644
+--- a/Tests/overlays.json
++++ b/Tests/overlays.json
+@@ -116,5 +116,9 @@
+   {
+     "source": "Tests/Contracts/adapter/smart_recovery_history_test.go",
+     "destination": "adapter/smart_recovery_history_test.go"
++  },
++  {
++    "source": "Tests/Contracts/adapter/outboundgroup/smart_recovery_cadence_test.go",
++    "destination": "adapter/outboundgroup/smart_recovery_cadence_test.go"
+   }
+ ]
+diff --git a/Upstream.lock.json b/Upstream.lock.json
+index a70a190793e6ba94fbb82d2e4f7ec9e14653ded5..2c19177bbb59a82f62e00abd2b4754e5a8067983 100644
+--- a/Upstream.lock.json
++++ b/Upstream.lock.json
+@@ -10,7 +10,7 @@
+     "status": "upstream-tracking-source",
+     "reference_remote": "https://github.com/qoli/mihomo-Alpha.git",
+     "reference_commit": "f8ce6e99286387496fc58f5b792f2cc9e2fc20d6",
+-    "expected_tree": "73de287ceea197f2884ee6e0333dced9af83edd8",
++    "expected_tree": "a8b910b8bbe27017a20f59c0fc38469309ba6a7b",
+     "excluded_reference_paths": [
+       ".github/workflows/build.yml",
+       "AGENTS.md",

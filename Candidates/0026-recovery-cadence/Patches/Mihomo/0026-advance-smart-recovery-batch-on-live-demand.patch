@@ -1,0 +1,340 @@
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -75,11 +75,10 @@
+ 		if len(latest) > 0 && latestState.cached != nil {
+ 			freshOpts.reserveWinner = latestState.cached.Proxy
+ 		}
+-		// Capture an in-flight health batch before filtering. A completed batch
+-		// has already published its URL results into the adapters.
+-		pending := s.recovery.active.Load()
++		// Capture the active or just-rejected batch before filtering.
++		pending := s.recovery.pending.Load()
+ 		selection, err := s.freshDialElection(metadata, all, freshOpts, state, flight)
+-		if err == nil && pending != nil && !selection.fixed && len(selection.proxies) == 1 && pending.failed == selection.proxies[0].Name() &&
++		if err == nil && pending != nil && pending.generation == opts.members.generation && !selection.fixed && len(selection.proxies) == 1 && pending.failed == selection.proxies[0].Name() &&
+ 			pending.election == state.key && pending.address == metadata.RemoteAddress() {
+ 			selection.recovery = &smartHealthRetry{batch: pending, reselect: func() (smartDialSelection, error) {
+ 				current := s.GetProxies(false)
+diff --git a/adapter/outboundgroup/smart_health_recovery.go b/adapter/outboundgroup/smart_health_recovery.go
+--- a/adapter/outboundgroup/smart_health_recovery.go
++++ b/adapter/outboundgroup/smart_health_recovery.go
+@@ -3,18 +3,22 @@
+ import (
+ 	"context"
+ 	"errors"
++	"net"
+ 	"sync"
+ 	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/utils"
+ 	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
+ )
+ 
+ type smartHealthRecovery struct {
+ 	mu      sync.Mutex
+ 	episode atomic.Pointer[smartRecoveryEpisode]
+ 	active  atomic.Pointer[smartHealthBatch]
++	pending atomic.Pointer[smartHealthBatch] // Also retains a normal batch whose probes all rejected.
++	debit   atomic.Pointer[smartHealthBatch] // Group's outstanding advance or last repayment.
+ 	started time.Time
+ 	offsets [maxSelected]int
+ }
+@@ -28,13 +32,26 @@
+ }
+ 
+ func (r *smartHealthRecovery) dialSucceeded(s *Smart, metadata *C.Metadata, dialStarted time.Time) {
+-	episode := r.episode.Load()
+-	if episode == nil || dialStarted.Before(episode.started) || s.selected.Load() != "" || metadata.RemoteAddress() != episode.address {
++	episode, pending, debit := r.episode.Load(), r.pending.Load(), r.debit.Load()
++	if (episode == nil && pending == nil && debit == nil) || s.selected.Load() != "" {
++		return
++	}
++	address := metadata.RemoteAddress()
++	if (episode == nil || episode.address != address) && (pending == nil || pending.address != address) && (debit == nil || debit.address != address) {
+ 		return
+ 	}
+ 	target, _ := smartWinnerCacheScope(metadata, "")
+-	if smartSelectionFlightKey(s.configName, s.Name(), target, metadata) == episode.election {
+-		r.episode.CompareAndSwap(episode, nil)
++	key := smartSelectionFlightKey(s.configName, s.Name(), target, metadata)
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	if episode = r.episode.Load(); episode != nil && !dialStarted.Before(episode.started) && episode.address == address && episode.election == key {
++		r.episode.Store(nil)
++	}
++	if p := r.pending.Load(); p != nil && p.election == key && p.address == address && !dialStarted.Before(p.origin) {
++		r.pending.Store(nil)
++	}
++	if d := r.debit.Load(); d != nil && d.election == key && d.address == address && !dialStarted.Before(d.origin) {
++		r.debit.Store(nil)
+ 	}
+ }
+ 
+@@ -52,6 +69,11 @@
+ 
+ type smartHealthBatch struct {
+ 	failed, election, address string
++	generation                uint64
++	origin                    time.Time // Start of the ordinary batch whose turn is being used.
++	advance                   bool
++	paidAt                    time.Time             // Protected by the recovery mutex.
++	after                     *smartDeferredTimeout // Ordinary timeout overlapping another scope's advance.
+ 	recovered                 chan struct{}
+ 	done                      chan struct{}
+ }
+@@ -111,59 +133,156 @@
+ 	return cohort
+ }
+ 
++type smartDeferredTimeout struct {
++	metadata *C.Metadata
++	failed   string
++	started  time.Time
++}
++
+ func (s *Smart) probeAfterSingletonTimeout(metadata *C.Metadata, failed string, dialStarted time.Time) {
+ 	r := &s.recovery
+ 	r.mu.Lock()
+ 	defer r.mu.Unlock()
+-	// Overlapping timeouts describe the same observation, even when their
+-	// callbacks arrive after a fast batch has already completed.
+-	if s.testUrl == "" || s.selected.Load() != "" || s.ctx.Err() != nil || r.active.Load() != nil || !r.started.Before(dialStarted) {
+-		return
+-	}
+-	all := s.GetProxies(false)
+-	if len(all) < 2 {
+-		return
+-	}
++	s.recoveryTimeoutLocked(metadata, failed, dialStarted)
++}
++
++func (s *Smart) recoveryTimeoutLocked(metadata *C.Metadata, failed string, dialStarted time.Time) {
++	r := &s.recovery
++	if s.testUrl == "" || s.selected.Load() != "" || s.ctx.Err() != nil {
++		return
++	}
++	target, _ := smartWinnerCacheScope(metadata, "")
++	election, address := smartSelectionFlightKey(s.configName, s.Name(), target, metadata), metadata.RemoteAddress()
++	members := s.memberIndex(s.GetProxies(false))
++	if members == nil || len(members.all) < 2 {
++		return
++	}
++	if d := r.debit.Load(); d != nil {
++		if d.generation != members.generation {
++			r.debit.Store(nil)
++		} else if d.failed == failed && d.election == election && d.address == address {
++			if !dialStarted.After(d.origin) {
++				return
++			}
++			if d.paidAt.IsZero() {
++				d.paidAt = time.Now()
++				log.Debugln("[Smart] Recovery batch repayment: group=[%s] generation=%d", s.Name(), members.generation)
++				return
++			}
++			if !dialStarted.After(d.paidAt) {
++				return
++			}
++			r.debit.Store(nil)
++		}
++	}
++	if !r.started.Before(dialStarted) {
++		return
++	}
++	if active := r.active.Load(); active != nil {
++		if active.advance && active.after == nil && (active.election != election || active.address != address || active.failed != failed || active.generation != members.generation) {
++			active.after = &smartDeferredTimeout{metadata.Clone(), failed, dialStarted}
++		}
++		return
++	}
++	batch := &smartHealthBatch{failed: failed, election: election, address: address, generation: members.generation}
++	s.launchRecoveryLocked(s.ctx, metadata, members, batch)
++}
++
++// Only a live dial can take the next turn early. A completed advance cannot chain.
++func (s *Smart) advanceRejectedBatch(ctx context.Context, metadata *C.Metadata, parent *smartHealthBatch) *smartHealthBatch {
++	r := &s.recovery
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	if ctx.Err() != nil || s.ctx.Err() != nil || s.selected.Load() != "" || parent.advance || r.pending.Load() != parent || r.active.Load() != nil {
++		return nil
++	}
++	members := s.memberIndex(s.GetProxies(false))
++	if members == nil || members.generation != parent.generation {
++		return nil
++	}
++	if d := r.debit.Load(); d != nil && d.generation == members.generation && d.paidAt.IsZero() {
++		return nil
++	}
++	batch := &smartHealthBatch{failed: parent.failed, election: parent.election, address: parent.address, generation: members.generation, advance: true, origin: parent.origin}
++	if !s.launchRecoveryLocked(ctx, metadata, members, batch) {
++		return nil
++	}
++	return batch
++}
++
++func (s *Smart) launchRecoveryLocked(demand context.Context, metadata *C.Metadata, members *smartMembers, batch *smartHealthBatch) bool {
++	r := &s.recovery
+ 	expected, err := utils.NewUnsignedRanges[uint16](s.expectedStatus)
+ 	if err != nil {
+-		return
+-	}
+-	members := s.memberIndex(all)
++		return false
++	}
+ 	episode := r.episode.Load()
+-	firstBatch := episode == nil || episode.generation != members.generation
++	first := !batch.advance && (episode == nil || episode.generation != members.generation)
+ 	offsets := r.offsets
+-	cohort := s.recoveryCohort(members, failed, s.proxyEligibility(metadata), &offsets, firstBatch)
+-	if len(cohort) == 0 {
+-		return
+-	}
+-	target, _ := smartWinnerCacheScope(metadata, "")
+-	batch := &smartHealthBatch{
+-		failed: failed, election: smartSelectionFlightKey(s.configName, s.Name(), target, metadata),
+-		address: metadata.RemoteAddress(), recovered: make(chan struct{}), done: make(chan struct{}),
+-	}
+-	r.offsets, r.started = offsets, time.Now()
+-	if firstBatch {
++	cohort := s.recoveryCohort(members, batch.failed, s.proxyEligibility(metadata), &offsets, first)
++	if len(cohort) == 0 || demand.Err() != nil || s.ctx.Err() != nil || s.selected.Load() != "" {
++		return false
++	}
++	batch.recovered = make(chan struct{})
++	batch.done = make(chan struct{})
++	if batch.advance {
++		r.debit.Store(batch)
++	} else {
++		r.started = time.Now()
++		batch.origin = r.started
++	}
++	if first {
+ 		r.episode.Store(&smartRecoveryEpisode{generation: members.generation, election: batch.election, address: batch.address, started: r.started})
+ 	}
++	r.offsets = offsets
++	r.pending.Store(batch)
+ 	r.active.Store(batch)
+-	go func() {
+-		ctx, cancel := context.WithTimeout(s.ctx, time.Duration(s.testTimeout)*time.Millisecond)
+-		defer cancel()
+-		var first sync.Once
+-		var wg sync.WaitGroup
+-		for _, p := range cohort {
+-			wg.Add(1)
+-			go func(p C.Proxy) {
+-				defer wg.Done()
+-				if _, err := p.URLTest(ctx, s.testUrl, expected); err == nil && p.AliveForTestUrl(s.testUrl) {
+-					first.Do(func() { close(batch.recovered) })
+-				}
+-			}(p)
+-		}
+-		wg.Wait()
+-		close(batch.done)
+-		r.active.CompareAndSwap(batch, nil)
+-	}()
++	log.Debugln("[Smart] Recovery batch start: group=[%s] advance=%t members=%d", s.Name(), batch.advance, len(cohort))
++	go s.runRecoveryBatch(batch, cohort, expected)
++	return true
++}
++
++func (s *Smart) runRecoveryBatch(batch *smartHealthBatch, cohort []C.Proxy, expected utils.IntRanges[uint16]) {
++	ctx, cancel := context.WithTimeout(s.ctx, time.Duration(s.testTimeout)*time.Millisecond)
++	defer cancel()
++	var first sync.Once
++	var inconclusive atomic.Bool
++	var wg sync.WaitGroup
++	for _, p := range cohort {
++		wg.Add(1)
++		go func(p C.Proxy) {
++			defer wg.Done()
++			_, err := p.URLTest(ctx, s.testUrl, expected)
++			if err == nil && p.AliveForTestUrl(s.testUrl) {
++				first.Do(func() { close(batch.recovered) })
++				return
++			}
++			var timeout net.Error
++			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
++				inconclusive.Store(true)
++			}
++		}(p)
++	}
++	wg.Wait()
++	rejected := ctx.Err() == nil && !inconclusive.Load()
++	select {
++	case <-batch.recovered:
++		rejected = false
++	default:
++	}
++	r := &s.recovery
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	r.active.Store(nil)
++	if batch.advance || !rejected {
++		r.pending.CompareAndSwap(batch, nil)
++	}
++	log.Debugln("[Smart] Recovery batch finish: group=[%s] advance=%t rejected=%t", s.Name(), batch.advance, rejected)
++	close(batch.done)
++	if due := batch.after; due != nil {
++		batch.after = nil
++		s.recoveryTimeoutLocked(due.metadata, due.failed, due.started)
++	}
+ }
+ 
+ type smartHealthRetry struct {
+@@ -195,20 +314,40 @@
+ 			}
+ 		}
+ 	}()
+-	select {
+-	case <-ctx.Done():
+-		return nil, 0, ctx.Err()
+-	case <-b.recovered:
+-		return nil, 0, errSmartHealthRecovered
+-	case r := <-result:
++	done := b.done
++	for {
++		var ready dialResult
++		select {
++		case <-ctx.Done():
++			return nil, 0, ctx.Err()
++		case <-b.recovered:
++			return nil, 0, errSmartHealthRecovered
++		case <-done:
++			select {
++			case <-b.recovered:
++				return nil, 0, errSmartHealthRecovered
++			default:
++			}
++			select {
++			case ready = <-result:
++			default:
++				done = nil
++				if next := s.advanceRejectedBatch(ctx, metadata, b); next != nil {
++					b = next
++					done = next.done
++				}
++				continue
++			}
++		case ready = <-result:
++		}
+ 		if ctx.Err() != nil {
+-			r.err = ctx.Err()
+-		}
+-		if r.err != nil && r.conn != nil {
+-			r.conn.Close()
+-			r.conn = nil
+-		}
+-		return r.conn, r.connectTime, r.err
++			ready.err = ctx.Err()
++		}
++		if ready.err != nil && ready.conn != nil {
++			ready.conn.Close()
++			ready.conn = nil
++		}
++		return ready.conn, ready.connectTime, ready.err
+ 	}
+ }
+ 
