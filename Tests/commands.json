@@ -422,5 +422,22 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "health-recovery": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartHealthRecovery",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

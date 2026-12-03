@@ -457,5 +457,28 @@
     ],
     "test_suite": "large-group",
     "evidence_directory": ".runtime/istore-smart-scale-20261204-001"
+  },
+  "0024-recheck-stale-smart-alternates-after-singleton-timeout.patch": {
+    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
+    "purpose": "Smart 自動 TCP 單一候選建連逾時且沒有其他合資格健康出口時，輪替重測先前健康檢查失敗的成員，讓後續競選可發現已恢復的出口。",
+    "contracts": [
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "上游可在同等期限內從過期的負面健康結果恢復，並通過探測數量、輪替、同時請求及取消的契約。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "adapter/adapter.go",
+      "adapter/provider/healthcheck.go",
+      "component/smart/exit.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a24",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t16"
+    ],
+    "test_suite": "health-recovery",
+    "evidence_directory": ".runtime/istore-health-recovery-20261204-001"
   }
 }

@@ -1,0 +1,350 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -136,6 +136,7 @@
+ 	suppressCount atomic.Int64
+ 	suppressLast  atomic.Int64
+ 	floodRetries  smartFloodRetries
++	recovery      smartHealthRecovery
+ 
+ 	probeThrottle smart.ProbeThrottle
+ 	lossSampler   *tcpstats.LossSampler
+@@ -247,17 +248,45 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	return s.dialSelectedTCP(ctx, metadata, selection)
++}
++
++func (s *Smart) dialSelectedTCP(ctx context.Context, metadata *C.Metadata, selection smartDialSelection) (C.Conn, error) {
+ 	proxies, batches := s.preferredDialOrder(ctx, metadata, selection)
+ 	if err := ctx.Err(); err != nil {
+ 		// No dial was attempted, so this request cannot invalidate a winner.
+ 		s.finishDialSelection(ctx, selection, "", err)
+ 		return nil, err
+ 	}
+-	p, conn, elapsed, err := s.raceDialContext(ctx, proxies, metadata, time.Now(), batches, s.singleDialContext)
++	dialStarted := time.Now()
++	var p C.Proxy
++	var conn C.Conn
++	var elapsed int64
++	var err error
++	if retry := selection.recovery; retry != nil {
++		p = proxies[0]
++		conn, elapsed, err = s.dialDuringRecovery(ctx, p, metadata, dialStarted, retry.batch)
++		if err == errSmartHealthRecovered {
++			// The replacement selection shares this flight and has no pending retry.
++			fresh, selectionErr := retry.reselect()
++			if selectionErr != nil {
++				return nil, selectionErr
++			}
++			return s.dialSelectedTCP(ctx, metadata, fresh)
++		}
++	} else {
++		p, conn, elapsed, err = s.raceDialContext(ctx, proxies, metadata, dialStarted, batches, s.singleDialContext)
++	}
+ 	if err != nil {
+ 		if selection.cached != nil && shouldInvalidateSmartDialWinner(ctx, err) {
+ 			target, asn := smartWinnerCacheScope(metadata, selection.asnNumber)
+ 			s.store.DeleteUnwrapResult(s.Name(), s.configName, target, asn, selection.cached)
++		}
++		if len(proxies) == 1 && !selection.fixed && (selection.cached != nil || selection.flight != nil) {
++			switch smartDialOutcome(ctx, err) {
++			case "request-deadline", "attempt-deadline":
++				s.probeAfterSingletonTimeout(metadata, proxies[0].Name(), dialStarted)
++			}
+ 		}
+ 		if shouldRecordSmartDialFailure(ctx, err) {
+ 			if selection.flight != nil && !selection.fixed && s.suppressStats.Load() {
+@@ -2433,6 +2462,7 @@
+ func (s *Smart) Close() error {
+ 	if s.cancel != nil {
+ 		s.cancel()
++		s.recovery.waitForClose()
+ 	}
+ 
+ 	s.wg.Wait()
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -75,38 +75,19 @@
+ 		if len(latest) > 0 && latestState.cached != nil {
+ 			freshOpts.reserveWinner = latestState.cached.Proxy
+ 		}
+-		fresh, freshASN, freshState := s.selectProxiesWithState(metadata, all, freshOpts)
+-		if len(fresh) == 0 {
+-			err := fmt.Errorf("smart selection has no fresh proxy for %s", metadata.SmartTarget)
+-			s.selectionCoordinator.finish(state.key, flight, "", err)
+-			return smartDialSelection{}, err
+-		}
+-		reason := state.reselect
+-		cacheAge := time.Duration(0)
+-		if state.cached != nil {
+-			cacheAge = time.Since(state.cached.SelectedAt)
+-			if reason == "" {
+-				reason = "cached-winner-unavailable"
+-				if state.cacheExpired {
+-					reason = "idle-expired"
+-				}
+-			}
+-		} else {
+-			reason = "cache-miss"
+-		}
+-		log.Debugln("[Smart] Selection leader: group=[%s] target=[%s] candidates=%d stale=%t reason=%s cache-age=%s dial=%d",
+-			s.Name(), metadata.SmartTarget, len(fresh), state.cached != nil, reason, cacheAge, freshOpts.dialID)
+-		selection := smartDialSelection{proxies: fresh, asnNumber: freshASN, fixed: freshState.fixed, flightKey: state.key, flight: flight}
+-		if opts.checkPriority && !freshState.fixed {
+-			eligibility := s.proxyEligibility(metadata)
+-			selection.eligiblePriority = make(map[string]float64)
+-			for _, p := range all {
+-				if eligibility.exclusion(p) == "" {
+-					selection.eligiblePriority[p.Name()] = s.getPriorityFactor(p.Name())
+-				}
+-			}
+-		}
+-		return selection, nil
++		// Capture an in-flight health batch before filtering. A completed batch
++		// has already published its URL results into the adapters.
++		pending := s.recovery.active.Load()
++		selection, err := s.freshDialElection(metadata, all, freshOpts, state, flight)
++		if err == nil && pending != nil && !selection.fixed && len(selection.proxies) == 1 && pending.failed == selection.proxies[0].Name() &&
++			pending.election == state.key && pending.address == metadata.RemoteAddress() {
++			selection.recovery = &smartHealthRetry{batch: pending, reselect: func() (smartDialSelection, error) {
++				current := s.GetProxies(false)
++				freshOpts.members = s.memberIndex(current)
++				return s.freshDialElection(metadata, current, freshOpts, state, flight)
++			}}
++		}
++		return selection, err
+ 	}
+ 
+ 	if len(proxies) > 0 && state.cached != nil {
+@@ -139,6 +120,42 @@
+ 	}
+ 	log.Debugln("[Smart] Selection follower uses published winner: group=[%s] target=[%s] node=[%s]", s.Name(), metadata.SmartTarget, winner)
+ 	return smartDialSelection{proxies: []C.Proxy{proxy}, asnNumber: asn, cached: result}, nil
++}
++
++// Keep followers on the original flight while a newly verified exit enters the election.
++func (s *Smart) freshDialElection(metadata *C.Metadata, all []C.Proxy, freshOpts smartSelectionOptions, state smartProxySelectionState, flight *smartSelectionFlight) (smartDialSelection, error) {
++	fresh, freshASN, freshState := s.selectProxiesWithState(metadata, all, freshOpts)
++	if len(fresh) == 0 {
++		err := fmt.Errorf("smart selection has no fresh proxy for %s", metadata.SmartTarget)
++		s.selectionCoordinator.finish(state.key, flight, "", err)
++		return smartDialSelection{}, err
++	}
++	reason := state.reselect
++	cacheAge := time.Duration(0)
++	if state.cached != nil {
++		cacheAge = time.Since(state.cached.SelectedAt)
++		if reason == "" {
++			reason = "cached-winner-unavailable"
++			if state.cacheExpired {
++				reason = "idle-expired"
++			}
++		}
++	} else {
++		reason = "cache-miss"
++	}
++	log.Debugln("[Smart] Selection leader: group=[%s] target=[%s] candidates=%d stale=%t reason=%s cache-age=%s dial=%d",
++		s.Name(), metadata.SmartTarget, len(fresh), state.cached != nil, reason, cacheAge, freshOpts.dialID)
++	selection := smartDialSelection{proxies: fresh, asnNumber: freshASN, fixed: freshState.fixed, flightKey: state.key, flight: flight}
++	if freshOpts.checkPriority && !freshState.fixed {
++		eligibility := s.proxyEligibility(metadata)
++		selection.eligiblePriority = make(map[string]float64)
++		for _, p := range all {
++			if eligibility.exclusion(p) == "" {
++				selection.eligiblePriority[p.Name()] = s.getPriorityFactor(p.Name())
++			}
++		}
++	}
++	return selection, nil
+ }
+ 
+ func (s *Smart) finishDialSelection(ctx context.Context, selection smartDialSelection, winner string, err error) {
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -44,6 +44,7 @@
+ }
+ 
+ type smartDialSelection struct {
++	recovery         *smartHealthRetry
+ 	proxies          []C.Proxy
+ 	asnNumber        string
+ 	cached           *smart.UnwrapResult
+diff --git a/adapter/outboundgroup/smart_health_recovery.go b/adapter/outboundgroup/smart_health_recovery.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_health_recovery.go
+@@ -0,0 +1,170 @@
++package outboundgroup
++
++import (
++	"context"
++	"errors"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	"github.com/metacubex/mihomo/common/utils"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++type smartHealthRecovery struct {
++	mu      sync.Mutex
++	active  atomic.Pointer[smartHealthBatch]
++	started time.Time
++	offsets [maxSelected]int
++}
++
++type smartHealthBatch struct {
++	failed, election, address string
++	recovered                 chan struct{}
++	done                      chan struct{}
++}
++
++// Probe at most one stale member per slice of provider order. Adjacent entries
++// often belong to the same pool. Rotate within each slice after every batch.
++func (s *Smart) recoveryCohort(all []C.Proxy, failed string, eligibility smartProxyEligibility, offsets *[maxSelected]int) []C.Proxy {
++	members := s.memberIndex(all)
++	var cohort []C.Proxy
++	stripes := len(all)
++	if stripes > maxSelected {
++		stripes = maxSelected
++	}
++	for stripe := 0; stripe < stripes; stripe++ {
++		start, end := stripe*len(all)/stripes, (stripe+1)*len(all)/stripes
++		size := end - start
++		cursor := offsets[stripe] % size
++		picked := false
++		for step := 0; step < size; step++ {
++			pos := (cursor + step) % size
++			index := start + pos
++			if stripe%2 != 0 {
++				index = end - 1 - pos
++			}
++			p := all[index]
++			name := p.Name()
++			if name == failed || members.byName[name] != index || eligibility.hostFailed(name) {
++				continue
++			}
++			switch eligibility.exclusion(p) {
++			case "":
++				return nil // The usual election already has an alternative.
++			case "health-check":
++				if !picked {
++					picked = true
++					cohort = append(cohort, p)
++					offsets[stripe] = (pos + 1) % size
++				}
++			}
++		}
++	}
++	return cohort
++}
++
++func (s *Smart) probeAfterSingletonTimeout(metadata *C.Metadata, failed string, dialStarted time.Time) {
++	r := &s.recovery
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	// Overlapping timeouts describe the same observation, even when their
++	// callbacks arrive after a fast batch has already completed.
++	if s.testUrl == "" || s.selected.Load() != "" || s.ctx.Err() != nil || r.active.Load() != nil || !r.started.Before(dialStarted) {
++		return
++	}
++	all := s.GetProxies(false)
++	if len(all) < 2 {
++		return
++	}
++	expected, err := utils.NewUnsignedRanges[uint16](s.expectedStatus)
++	if err != nil {
++		return
++	}
++	offsets := r.offsets
++	cohort := s.recoveryCohort(all, failed, s.proxyEligibility(metadata), &offsets)
++	if len(cohort) == 0 {
++		return
++	}
++	target, _ := smartWinnerCacheScope(metadata, "")
++	batch := &smartHealthBatch{
++		failed: failed, election: smartSelectionFlightKey(s.configName, s.Name(), target, metadata),
++		address: metadata.RemoteAddress(), recovered: make(chan struct{}), done: make(chan struct{}),
++	}
++	r.offsets, r.started = offsets, time.Now()
++	r.active.Store(batch)
++	go func() {
++		ctx, cancel := context.WithTimeout(s.ctx, time.Duration(s.testTimeout)*time.Millisecond)
++		defer cancel()
++		var first sync.Once
++		var wg sync.WaitGroup
++		for _, p := range cohort {
++			wg.Add(1)
++			go func(p C.Proxy) {
++				defer wg.Done()
++				if _, err := p.URLTest(ctx, s.testUrl, expected); err == nil && p.AliveForTestUrl(s.testUrl) {
++					first.Do(func() { close(batch.recovered) })
++				}
++			}(p)
++		}
++		wg.Wait()
++		close(batch.done)
++		r.active.CompareAndSwap(batch, nil)
++	}()
++}
++
++type smartHealthRetry struct {
++	batch    *smartHealthBatch
++	reselect func() (smartDialSelection, error)
++}
++
++var errSmartHealthRecovered = errors.New("Smart alternate passed health check")
++
++// The previous singleton can itself recover. Start its real dial immediately
++// and reopen the existing election only if an alternate verifies first.
++func (s *Smart) dialDuringRecovery(ctx context.Context, p C.Proxy, metadata *C.Metadata, start time.Time, b *smartHealthBatch) (C.Conn, int64, error) {
++	select {
++	case <-b.recovered:
++		return nil, 0, errSmartHealthRecovered
++	default:
++	}
++	attempt, cancel := context.WithCancelCause(ctx)
++	defer cancel(errSmartDialRaceWon)
++	result := make(chan dialResult)
++	target := metadata.Clone()
++	go func() {
++		conn, elapsed, err := s.singleDialContext(attempt, p, target, start)
++		select {
++		case result <- dialResult{conn: conn, connectTime: elapsed, err: err}:
++		case <-attempt.Done():
++			if conn != nil {
++				conn.Close()
++			}
++		}
++	}()
++	select {
++	case <-ctx.Done():
++		return nil, 0, ctx.Err()
++	case <-b.recovered:
++		return nil, 0, errSmartHealthRecovered
++	case r := <-result:
++		if ctx.Err() != nil {
++			r.err = ctx.Err()
++		}
++		if r.err != nil && r.conn != nil {
++			r.conn.Close()
++			r.conn = nil
++		}
++		return r.conn, r.connectTime, r.err
++	}
++}
++
++// Synchronize with batch registration after the group context is canceled.
++func (r *smartHealthRecovery) waitForClose() {
++	r.mu.Lock()
++	active := r.active.Load()
++	r.mu.Unlock()
++	if active != nil {
++		<-active.done
++	}
++}

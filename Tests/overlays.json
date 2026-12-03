@@ -104,5 +104,9 @@
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_large_group_test.go",
     "destination": "adapter/outboundgroup/smart_large_group_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_health_recovery_test.go",
+    "destination": "adapter/outboundgroup/smart_health_recovery_test.go"
   }
 ]

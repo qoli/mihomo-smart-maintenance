@@ -74,6 +74,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A21 0021-advance-flooded-tcp-elections.patch](../Patches/Mihomo/0021-advance-flooded-tcp-elections.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-02, SC-03 | [維護意圖](#a21) |
 | [A22 0022-confirm-connect-errors-before-provider-sweep.patch](../Patches/Mihomo/0022-confirm-connect-errors-before-provider-sweep.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-03 | [維護意圖](#a22) |
 | [A23 0023-index-smart-members-and-sort-indices.patch](../Patches/Mihomo/0023-index-smart-members-and-sort-indices.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-02 | [維護意圖](#a23) |
+| [A24 0024-recheck-stale-smart-alternates-after-singleton-timeout.patch](../Patches/Mihomo/0024-recheck-stale-smart-alternates-after-singleton-timeout.patch) | [T16](PATCH_INTENT_SOURCES.md#t16) | SC-02, SC-03 | [維護意圖](#a24) |
 
 ## 歷史責任的設計邊界
 
@@ -446,3 +447,11 @@ HTTP proxy 對 CONNECT 回 5xx，能確認當次代理有回應，目標可達�
 依 provider 成員快照記住每個名稱首次出現的位置及最高優先因子。沒有重名的快照可直接進入篩選，有重名時依既有順序去重。每次從當前成員位置讀取 adapter 和動態健康狀態。冷選擇沿用相同比較函式及穩定排序，將排序時搬移的元素縮小為整數索引。
 
 若直接上游在相同候選順序、同名替換、成員更新及優先層恢復契約下提供等價或更低的成本，可退役 A23。三項皆由 `large-group` 與相關選路契約覆蓋。
+
+<a id="a24"></a>
+
+### A24 單一候選逾時後重新發現出口
+
+自動 TCP 建連僅嘗試一個出口且逾時後，若群組仍有其他合資格的健康出口，下一次競選可直接使用它們。其餘可用候選都因健康檢查而被排除時，依現有競選候選數把成員順序分段，每段輪流挑一個成員重測群組設定的健康 URL 與預期 HTTP 狀態。同一群組最多執行一批，與已啟動批次重疊的逾時不再啟動另一批。
+
+若同一目的的下一次競選仍只選到原出口且重測尚在進行，立即開始對原出口撥號。第一個成功的健康探測若先返回，原競選按最新成員與資格重選一次；期間沿用原請求期限，其他等待者共用相同選舉結果。原出口若先成功，直接交付其連線。健康探測在群組取消時結束。手動選定出口、呼叫方明確取消及 UDP 各自沿用現有流程。上游能以同等成本從過期的負面健康記錄恢復，並通過 `health-recovery` 契約後，可退役 A24。

@@ -456,3 +456,9 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
 ### T15 大規模出口的 iStoreOS VM 優化
 
 在「優化 mihomo 大規模出口性能」對話中，使用者於 2026-12-04 02:22 +08:00 接受三項實驗建議，指定使用 iStoreOS VM 優化和測試。原始訊息位於 [對話第 1868 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl:1868)，cwd 為 localClash。基線為維護提交 `55556ba508d8d1a0c281963501bd0e66d7d8fe25`。A21–A23 的資料結構、HTTP 錯誤型別及候選確認流程由本次實驗選定。
+
+<a id="t16"></a>
+
+### T16 提交大規模出口優化後繼續驗證恢復路徑
+
+2026-12-04 02:55（Asia/Shanghai），使用者要求「git commit 後，你繼續優化。」維護提交 `84a188f5db155f984f92543ae266e8c519853f59` 保存 A21–A23。前一輪 iStoreOS VM 將 winner 逾時與其他成員的過期負面健康記錄分別重現，故本輪在同一來源上開發 A24。原始要求見[對話第 2963 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl:2963)。本輪資料與報告由 `.runtime/istore-health-recovery-20261204-001/` 及 localClash 的 `.runtime/istoreos-acceptance/smart-recovery-20261204/`、`.runtime/istoreos-acceptance/smart-recovery-v2-20261204/` 保存。
