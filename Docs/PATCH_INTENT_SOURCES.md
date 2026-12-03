@@ -462,3 +462,13 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
 ### T16 提交大規模出口優化後繼續驗證恢復路徑
 
 2026-12-04 02:55（Asia/Shanghai），使用者要求「git commit 後，你繼續優化。」維護提交 `84a188f5db155f984f92543ae266e8c519853f59` 保存 A21–A23。前一輪 iStoreOS VM 將 winner 逾時與其他成員的過期負面健康記錄分別重現，故本輪在同一來源上開發 A24。原始要求見[對話第 2963 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl:2963)。本輪資料與報告由 `.runtime/istore-health-recovery-20261204-001/` 及 localClash 的 `.runtime/istoreos-acceptance/smart-recovery-20261204/`、`.runtime/istoreos-acceptance/smart-recovery-v2-20261204/` 保存。
+
+<a id="t17"></a>
+
+### T17 夜間網路品質樣本與恢復目標
+
+在對話 `01a23cb4-45f3-7a21-afc3-2d4922534fdf` 中，使用者同意以 0024 為基線，在相同探測預算下驗證稀疏恢復的首批排序。夜間樣本及選測設計見 `.runtime/night-recovery-objective-20261204/objective.md`，候選源自基線 `1f61499`。
+
+2026-12-04 04:34（Asia/Shanghai），使用者看過 iStoreOS VM 對照後明確要求採用 0025，接受 P95 改善未達原訂 5 秒的結果。主組 8 案在 30 秒內恢復的數量由 3 增至 6，另 20 組配對的 P50 由 10.134 秒降至 2.570 秒，P95 由 15.219 秒降至 15.174 秒。唯一恢復者沒有同 URL 歷史時，兩種規模的對照均多等約 5.04 秒。兩組暖機 P95 也略超出基線重跑的比較範圍。原實驗保留其預設門檻及量測結果，此次決定採用該版來源。[使用者採用決定](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T04-34-25-01a23cb4-45f3-7a21-afc3-2d4922534fdf_01a23d9d-8dff-7242-beb3-006a7d2b990e.jsonl:8)
+
+受測基線為 `1f6149906947095db4c03ca3e1e103c5419e5b85`，實驗與逐案紀錄見 `.runtime/smart-recovery-prior-20261204-001/report.md` 及 localClash 的 `.runtime/istoreos-acceptance/smart-prior-20261204/oracle/report.md`。本次根目錄來源重播及建置證據保存在 `.runtime/smart-prior-adoption-20261204-001/`。

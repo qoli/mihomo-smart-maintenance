@@ -75,6 +75,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A22 0022-confirm-connect-errors-before-provider-sweep.patch](../Patches/Mihomo/0022-confirm-connect-errors-before-provider-sweep.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-03 | [維護意圖](#a22) |
 | [A23 0023-index-smart-members-and-sort-indices.patch](../Patches/Mihomo/0023-index-smart-members-and-sort-indices.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-02 | [維護意圖](#a23) |
 | [A24 0024-recheck-stale-smart-alternates-after-singleton-timeout.patch](../Patches/Mihomo/0024-recheck-stale-smart-alternates-after-singleton-timeout.patch) | [T16](PATCH_INTENT_SOURCES.md#t16) | SC-02, SC-03 | [維護意圖](#a24) |
+| [A25 0025-prefer-prior-url-success-in-first-recovery-cohort.patch](../Patches/Mihomo/0025-prefer-prior-url-success-in-first-recovery-cohort.patch) | [T17](PATCH_INTENT_SOURCES.md#t17) | SC-02, SC-03 | [維護意圖](#a25) |
 
 ## 歷史責任的設計邊界
 
@@ -455,3 +456,11 @@ HTTP proxy 對 CONNECT 回 5xx，能確認當次代理有回應，目標可達�
 自動 TCP 建連僅嘗試一個出口且逾時後，若群組仍有其他合資格的健康出口，下一次競選可直接使用它們。其餘可用候選都因健康檢查而被排除時，依現有競選候選數把成員順序分段，每段輪流挑一個成員重測群組設定的健康 URL 與預期 HTTP 狀態。同一群組最多執行一批，與已啟動批次重疊的逾時不再啟動另一批。
 
 若同一目的的下一次競選仍只選到原出口且重測尚在進行，立即開始對原出口撥號。第一個成功的健康探測若先返回，原競選按最新成員與資格重選一次；期間沿用原請求期限，其他等待者共用相同選舉結果。原出口若先成功，直接交付其連線。健康探測在群組取消時結束。手動選定出口、呼叫方明確取消及 UDP 各自沿用現有流程。上游能以同等成本從過期的負面健康記錄恢復，並通過 `health-recovery` 契約後，可退役 A24。
+
+<a id="a25"></a>
+
+### A25 首批恢復人選的同 URL 成功歷史
+
+在單一自動 TCP 候選逾時且沒有健康替代出口時，群組首批重測在交錯分段優先挑同一健康 URL 留有成功紀錄的合資格成員。分成十段時，五段採用歷史偏好，另外五段維持普通輪替。當優先探測的成員排在原游標前方時，下一批從被略過的位置繼續。原目的在此次故障後開始的自動 TCP 撥號成功，或 provider 成員世代改變，才重新啟用首批偏好。
+
+歷史偏好可能讓無紀錄的恢復者多等一批。上游以同等探測預算提供此行為並通過 `recovery-prior` 的同 URL 歷史、故障期間輪替及重啟條件回歸時，可退役 A25。

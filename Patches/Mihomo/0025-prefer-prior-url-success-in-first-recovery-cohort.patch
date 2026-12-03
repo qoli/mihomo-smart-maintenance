@@ -1,0 +1,195 @@
+diff --git a/adapter/adapter.go b/adapter/adapter.go
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -90,6 +90,12 @@
+ 		histories = append(histories, item)
+ 	}
+ 	return histories
++}
++
++// HasSuccessfulTestForURL checks only the retained history of this URL.
++func (p *Proxy) HasSuccessfulTestForURL(url string) bool {
++	state, ok := p.extra.Load(url)
++	return ok && state.history.Any(func(h C.DelayHistory) bool { return h.Delay > 0 })
+ }
+ 
+ // DelayHistoryForTestUrl implements C.Proxy
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -298,6 +298,7 @@
+ 		return nil, err
+ 	}
+ 
++	s.recovery.dialSucceeded(s, metadata, dialStarted)
+ 	s.updateDialWinner(metadata, selection, p)
+ 	s.finishDialSelection(ctx, selection, p.Name(), nil)
+ 	s.onDialSuccess()
+diff --git a/adapter/outboundgroup/smart_health_recovery.go b/adapter/outboundgroup/smart_health_recovery.go
+--- a/adapter/outboundgroup/smart_health_recovery.go
++++ b/adapter/outboundgroup/smart_health_recovery.go
+@@ -13,9 +13,41 @@
+ 
+ type smartHealthRecovery struct {
+ 	mu      sync.Mutex
++	episode atomic.Pointer[smartRecoveryEpisode]
+ 	active  atomic.Pointer[smartHealthBatch]
+ 	started time.Time
+ 	offsets [maxSelected]int
++}
++
++// One preference per membership generation until an automatic TCP dial to
++// the affected destination actually succeeds.
++type smartRecoveryEpisode struct {
++	generation        uint64
++	election, address string
++	started           time.Time
++}
++
++func (r *smartHealthRecovery) dialSucceeded(s *Smart, metadata *C.Metadata, dialStarted time.Time) {
++	episode := r.episode.Load()
++	if episode == nil || dialStarted.Before(episode.started) || s.selected.Load() != "" || metadata.RemoteAddress() != episode.address {
++		return
++	}
++	target, _ := smartWinnerCacheScope(metadata, "")
++	if smartSelectionFlightKey(s.configName, s.Name(), target, metadata) == episode.election {
++		r.episode.CompareAndSwap(episode, nil)
++	}
++}
++
++func hasSuccessfulHealthSample(p C.Proxy, url string) bool {
++	if h, ok := p.(interface{ HasSuccessfulTestForURL(string) bool }); ok {
++		return h.HasSuccessfulTestForURL(url)
++	}
++	for _, h := range p.DelayHistoryForTestUrl(url) {
++		if h.Delay > 0 {
++			return true
++		}
++	}
++	return false
+ }
+ 
+ type smartHealthBatch struct {
+@@ -26,8 +58,8 @@
+ 
+ // Probe at most one stale member per slice of provider order. Adjacent entries
+ // often belong to the same pool. Rotate within each slice after every batch.
+-func (s *Smart) recoveryCohort(all []C.Proxy, failed string, eligibility smartProxyEligibility, offsets *[maxSelected]int) []C.Proxy {
+-	members := s.memberIndex(all)
++func (s *Smart) recoveryCohort(members *smartMembers, failed string, eligibility smartProxyEligibility, offsets *[maxSelected]int, preferHistory bool) []C.Proxy {
++	all := members.all
+ 	var cohort []C.Proxy
+ 	stripes := len(all)
+ 	if stripes > maxSelected {
+@@ -37,7 +69,8 @@
+ 		start, end := stripe*len(all)/stripes, (stripe+1)*len(all)/stripes
+ 		size := end - start
+ 		cursor := offsets[stripe] % size
+-		picked := false
++		first, chosen := -1, -1
++		lookForPrior := preferHistory && stripe%2 == 0
+ 		for step := 0; step < size; step++ {
+ 			pos := (cursor + step) % size
+ 			index := start + pos
+@@ -53,11 +86,25 @@
+ 			case "":
+ 				return nil // The usual election already has an alternative.
+ 			case "health-check":
+-				if !picked {
+-					picked = true
+-					cohort = append(cohort, p)
+-					offsets[stripe] = (pos + 1) % size
++				if first < 0 {
++					first, chosen = pos, pos
+ 				}
++				if lookForPrior && hasSuccessfulHealthSample(p, s.testUrl) {
++					chosen = pos
++					lookForPrior = false
++				}
++			}
++		}
++		if chosen >= 0 {
++			index := start + chosen
++			if stripe%2 != 0 {
++				index = end - 1 - chosen
++			}
++			cohort = append(cohort, all[index])
++			// A preferred exit can be ahead of the ordinary cursor. Leave the
++			// skipped exits first in line for the next ordinary batch.
++			if chosen == first {
++				offsets[stripe] = (first + 1) % size
+ 			}
+ 		}
+ 	}
+@@ -81,8 +128,11 @@
+ 	if err != nil {
+ 		return
+ 	}
++	members := s.memberIndex(all)
++	episode := r.episode.Load()
++	firstBatch := episode == nil || episode.generation != members.generation
+ 	offsets := r.offsets
+-	cohort := s.recoveryCohort(all, failed, s.proxyEligibility(metadata), &offsets)
++	cohort := s.recoveryCohort(members, failed, s.proxyEligibility(metadata), &offsets, firstBatch)
+ 	if len(cohort) == 0 {
+ 		return
+ 	}
+@@ -92,6 +142,9 @@
+ 		address: metadata.RemoteAddress(), recovered: make(chan struct{}), done: make(chan struct{}),
+ 	}
+ 	r.offsets, r.started = offsets, time.Now()
++	if firstBatch {
++		r.episode.Store(&smartRecoveryEpisode{generation: members.generation, election: batch.election, address: batch.address, started: r.started})
++	}
+ 	r.active.Store(batch)
+ 	go func() {
+ 		ctx, cancel := context.WithTimeout(s.ctx, time.Duration(s.testTimeout)*time.Millisecond)
+diff --git a/adapter/outboundgroup/smart_members.go b/adapter/outboundgroup/smart_members.go
+--- a/adapter/outboundgroup/smart_members.go
++++ b/adapter/outboundgroup/smart_members.go
+@@ -9,6 +9,7 @@
+ // GroupBase publishes a new backing array whenever provider membership changes.
+ // Keep the slice alive so a later generation cannot reuse its address.
+ type smartMembers struct {
++	generation  uint64
+ 	all         []C.Proxy
+ 	byName      map[string]int
+ 	maxPriority float64
+@@ -26,10 +27,14 @@
+ 	}
+ 	s.membersMu.Lock()
+ 	defer s.membersMu.Unlock()
+-	if current := s.members.Load(); matches(current) {
++	current := s.members.Load()
++	if matches(current) {
+ 		return current
+ 	}
+ 	m := &smartMembers{all: all, byName: make(map[string]int, len(all))}
++	if current != nil {
++		m.generation = current.generation + 1
++	}
+ 	for i, p := range all {
+ 		name := p.Name()
+ 		if _, ok := m.byName[name]; ok {
+diff --git a/common/queue/queue.go b/common/queue/queue.go
+--- a/common/queue/queue.go
++++ b/common/queue/queue.go
+@@ -46,6 +46,18 @@
+ 	return last
+ }
+ 
++// Any reports whether a queued item matches without copying the queue.
++func (q *Queue[T]) Any(match func(T) bool) bool {
++	q.lock.RLock()
++	defer q.lock.RUnlock()
++	for _, v := range q.items {
++		if match(v) {
++			return true
++		}
++	}
++	return false
++}
++
+ // Copy get the copy of queue.
+ func (q *Queue[T]) Copy() (items []T) {
+ 	q.lock.RLock()

@@ -18,7 +18,7 @@
       "component/smart",
       "constant/metadata.go"
     ],
-    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02",

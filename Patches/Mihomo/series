@@ -18,3 +18,4 @@
 0022-confirm-connect-errors-before-provider-sweep.patch
 0023-index-smart-members-and-sort-indices.patch
 0024-recheck-stale-smart-alternates-after-singleton-timeout.patch
+0025-prefer-prior-url-success-in-first-recovery-cohort.patch

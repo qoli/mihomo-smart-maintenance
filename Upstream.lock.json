@@ -10,7 +10,7 @@
     "status": "upstream-tracking-source",
     "reference_remote": "https://github.com/qoli/mihomo-Alpha.git",
     "reference_commit": "f8ce6e99286387496fc58f5b792f2cc9e2fc20d6",
-    "expected_tree": "61a6802f8c65576a96deafb10281287ce45a3e38",
+    "expected_tree": "73de287ceea197f2884ee6e0333dced9af83edd8",
     "excluded_reference_paths": [
       ".github/workflows/build.yml",
       "AGENTS.md",

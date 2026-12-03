@@ -83,7 +83,7 @@ func TestSmartHealthRecoveryRotatesEligibleMembers(t *testing.T) {
 	seen := make(map[string]bool)
 	rounds := (len(all) + maxSelected - 1) / maxSelected
 	for i := 0; i < rounds; i++ {
-		batch := s.recoveryCohort(all, all[0].Name(), e, &offsets)
+		batch := s.recoveryCohort(s.memberIndex(all), all[0].Name(), e, &offsets, false)
 		if len(batch) != maxSelected {
 			t.Fatalf("round %d, batch size %d", i, len(batch))
 		}
@@ -95,7 +95,7 @@ func TestSmartHealthRecoveryRotatesEligibleMembers(t *testing.T) {
 		t.Fatalf("rotated through %d eligible alternates", len(seen))
 	}
 	all[len(all)-1].(*recoveryProbeProxy).healthy.Store(true)
-	if got := s.recoveryCohort(all, all[0].Name(), e, &offsets); len(got) != 0 {
+	if got := s.recoveryCohort(s.memberIndex(all), all[0].Name(), e, &offsets, false); len(got) != 0 {
 		t.Fatalf("started %d probes with a healthy alternate", len(got))
 	}
 }
