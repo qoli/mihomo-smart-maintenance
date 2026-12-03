@@ -14,3 +14,6 @@
 0012-recover-query-scoped-smart-doh.patch
 0019-prefer-clean-direct-dns.patch
 0020-invalidate-failed-tcp-winners.patch
+0021-advance-flooded-tcp-elections.patch
+0022-confirm-connect-errors-before-provider-sweep.patch
+0023-index-smart-members-and-sort-indices.patch

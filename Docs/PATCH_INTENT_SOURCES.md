@@ -450,3 +450,9 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
   （[原文第 518 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl:518)）。
   沿用本 repo 的手動 Release pinned Smart、固定維護 commit tag 與 Alpha prerelease／GHCR alpha
   流程；發布與 CI 證據由對應 Actions run／Release 擁有，不因此提高正式 router 驗收結果。
+
+<a id="t15"></a>
+
+### T15 大規模出口的 iStoreOS VM 優化
+
+在「優化 mihomo 大規模出口性能」對話中，使用者於 2026-12-04 02:22 +08:00 接受三項實驗建議，指定使用 iStoreOS VM 優化和測試。原始訊息位於 [對話第 1868 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl:1868)，cwd 為 localClash。基線為維護提交 `55556ba508d8d1a0c281963501bd0e66d7d8fe25`。A21–A23 的資料結構、HTTP 錯誤型別及候選確認流程由本次實驗選定。

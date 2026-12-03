@@ -1,0 +1,167 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -433,7 +433,11 @@
+ 		if t == C.Direct || t == C.Compatible || t == C.Reject || t == C.Pass || t == C.RejectDrop {
+ 			continue
+ 		}
+-		s.onDialFailed(t, err, s.healthCheck)
++		check := s.healthCheck
++		if onlyHTTPConnectServerErrors(err) {
++			check = func() { s.healthCheckUnless(func() bool { return s.dialCohortHealthy(proxies) || s.ctx.Err() != nil }) }
++		}
++		s.onDialFailed(t, err, check)
+ 		return
+ 	}
+ }
+diff --git a/adapter/outboundgroup/groupbase.go b/adapter/outboundgroup/groupbase.go
+--- a/adapter/outboundgroup/groupbase.go
++++ b/adapter/outboundgroup/groupbase.go
+@@ -305,9 +305,23 @@
+ }
+ 
+ func (gb *GroupBase) healthCheck() {
++	gb.healthCheckUnless(nil)
++}
++
++func (gb *GroupBase) healthCheckUnless(cohortHealthy func() bool) {
+ 	// CAS so that only one goroutine actually runs the health check even when
+ 	// several onDialFailed goroutines trip it at the same time.
+ 	if !gb.failedTesting.CompareAndSwap(false, true) {
++		return
++	}
++
++	defer func() {
++		gb.failedTestMux.Lock()
++		gb.failedTimes = 0
++		gb.failedTesting.Store(false)
++		gb.failedTestMux.Unlock()
++	}()
++	if cohortHealthy != nil && cohortHealthy() {
+ 		return
+ 	}
+ 
+@@ -322,18 +336,13 @@
+ 	}
+ 
+ 	wg.Wait()
+-
+-	gb.failedTesting.Store(false)
++}
++
++func (gb *GroupBase) onDialSuccess() {
++	if gb.failedTesting.Load() {
++		return
++	}
+ 	gb.failedTestMux.Lock()
+ 	gb.failedTimes = 0
+ 	gb.failedTestMux.Unlock()
+ }
+-
+-func (gb *GroupBase) onDialSuccess() {
+-	if gb.failedTesting.Load() {
+-		return
+-	}
+-	gb.failedTestMux.Lock()
+-	gb.failedTimes = 0
+-	gb.failedTestMux.Unlock()
+-}
+diff --git a/adapter/outboundgroup/smart_health.go b/adapter/outboundgroup/smart_health.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_health.go
+@@ -0,0 +1,66 @@
++package outboundgroup
++
++import (
++	"context"
++	"errors"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/adapter/outbound"
++	"github.com/metacubex/mihomo/common/utils"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// A mixed race still carries evidence of a possible transport outage.
++func onlyHTTPConnectServerErrors(err error) bool {
++	switch e := err.(type) {
++	case *outbound.HTTPConnectServerError:
++		return true
++	case interface{ Unwrap() []error }:
++		children := e.Unwrap()
++		for _, child := range children {
++			if !onlyHTTPConnectServerErrors(child) {
++				return false
++			}
++		}
++		return len(children) > 0
++	default:
++		if cause := errors.Unwrap(err); cause != nil {
++			return onlyHTTPConnectServerErrors(cause)
++		}
++		return false
++	}
++}
++
++// Confirm the failed exits against the group's configured health URL. If any
++// exit fails that independent check, retain the normal provider-wide check.
++func (s *Smart) dialCohortHealthy(proxies []C.Proxy) bool {
++	expected, err := utils.NewUnsignedRanges[uint16](s.expectedStatus)
++	if err != nil || len(proxies) == 0 {
++		return false
++	}
++	for _, p := range proxies {
++		if p.Type() != C.Http {
++			return false
++		}
++	}
++	ctx, cancel := context.WithTimeout(s.ctx, time.Duration(s.testTimeout)*time.Millisecond)
++	defer cancel()
++	var wg sync.WaitGroup
++	healthy := make([]bool, len(proxies))
++	for i, p := range proxies {
++		wg.Add(1)
++		go func(i int, p C.Proxy) {
++			defer wg.Done()
++			_, err := p.URLTest(ctx, s.testUrl, expected)
++			healthy[i] = err == nil && p.AliveForTestUrl(s.testUrl)
++		}(i, p)
++	}
++	wg.Wait()
++	for _, ok := range healthy {
++		if !ok {
++			return false
++		}
++	}
++	return true
++}
+diff --git a/adapter/outbound/http.go b/adapter/outbound/http.go
+--- a/adapter/outbound/http.go
++++ b/adapter/outbound/http.go
+@@ -16,6 +16,11 @@
+ 	"github.com/metacubex/http"
+ 	"github.com/metacubex/tls"
+ )
++
++// HTTPConnectServerError means that an HTTP proxy answered CONNECT with a 5xx.
++type HTTPConnectServerError struct{ Status string }
++
++func (e *HTTPConnectServerError) Error() string { return e.Status }
+ 
+ type Http struct {
+ 	*Base
+@@ -141,7 +146,11 @@
+ 		return errors.New("CONNECT method not allowed by proxy")
+ 	}
+ 
+-	if resp.StatusCode >= http.StatusInternalServerError {
++	if resp.StatusCode >= http.StatusInternalServerError && resp.StatusCode < 600 {
++		return &HTTPConnectServerError{Status: resp.Status}
++	}
++
++	if resp.StatusCode >= 600 {
+ 		return errors.New(resp.Status)
+ 	}
+ 

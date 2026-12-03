@@ -393,5 +393,69 @@
     "test_suite": "winner-failure",
     "integration_notes": "修復目前 0007／0014 的整合耦合；同 pin 直接上游 TCP 失敗路徑已有 DeleteUnwrapResult，不能將本次分類耦合歸因為已證實的上游缺陷。只改 TCP 建連失敗的快取失效，不新增重試、全域節點懲罰或 UDP 交付策略。",
     "evidence_directory": ".runtime/winner-timeout-20261204-final-001"
+  },
+  "0021-advance-flooded-tcp-elections.patch": {
+    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
+    "purpose": "洪峰期間依 TCP 競選範圍與目的位址記住撥號失敗的候選，下一輪優先試合資格的新出口。",
+    "contracts": [
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "上游在洪峰保護啟用時仍可探索可用出口，並通過目的隔離、全壞及恢復驗證。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "component/smart/store.go",
+      "common/lru"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a21",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t15"
+    ],
+    "test_suite": "large-group",
+    "evidence_directory": ".runtime/istore-smart-scale-20261204-001"
+  },
+  "0022-confirm-connect-errors-before-provider-sweep.patch": {
+    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
+    "purpose": "HTTP CONNECT 5xx 觸發 Smart 群組健康檢查時，先驗證剛失敗的出口；探測失敗或錯誤混合時保留 provider 全量檢查。",
+    "contracts": [
+      "SC-03"
+    ],
+    "retire_when": "上游同時控制單一目標故障的探測數，並在出口健康探測失敗時恢復完整巡檢。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outbound/http.go",
+      "adapter/outboundgroup",
+      "adapter/provider/healthcheck.go",
+      "adapter/adapter.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a22",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t15"
+    ],
+    "test_suite": "large-group",
+    "evidence_directory": ".runtime/istore-smart-scale-20261204-001"
+  },
+  "0023-index-smart-members-and-sort-indices.patch": {
+    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
+    "purpose": "依成員快照重用名稱索引、去重結果及最高優先因子，並對候選索引執行既有穩定排序。",
+    "contracts": [
+      "SC-02"
+    ],
+    "retire_when": "上游在相同候選順序、更新及優先層恢復契約下提供等價或更低的選擇和配置成本。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "adapter/provider"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a23",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t15"
+    ],
+    "test_suite": "large-group",
+    "evidence_directory": ".runtime/istore-smart-scale-20261204-001"
   }
 }

@@ -405,5 +405,22 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "large-group": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartScale",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

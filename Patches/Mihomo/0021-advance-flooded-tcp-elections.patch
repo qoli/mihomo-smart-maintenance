@@ -1,0 +1,193 @@
+diff --git a/adapter/outboundgroup/smart_flood.go b/adapter/outboundgroup/smart_flood.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_flood.go
+@@ -0,0 +1,81 @@
++package outboundgroup
++
++import (
++	"sync"
++
++	"github.com/metacubex/mihomo/common/lru"
++	"github.com/metacubex/mihomo/component/smart"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++type smartFloodKey struct{ election, address string }
++
++type smartFloodAttempts struct {
++	mu    sync.Mutex
++	nodes map[string]struct{}
++}
++
++// Failed races retain only the names actually dialed. Entries expire after the
++// failure burst and use Smart's minimum target-cache size.
++type smartFloodRetries struct {
++	once    sync.Once
++	targets *lru.LruCache[smartFloodKey, *smartFloodAttempts]
++}
++
++func (r *smartFloodRetries) cache() *lru.LruCache[smartFloodKey, *smartFloodAttempts] {
++	r.once.Do(func() {
++		r.targets = lru.New[smartFloodKey, *smartFloodAttempts](
++			lru.WithAge[smartFloodKey, *smartFloodAttempts](int64(floodWindow.Seconds())),
++			lru.WithUpdateAgeOnGet[smartFloodKey, *smartFloodAttempts](),
++			lru.WithSize[smartFloodKey, *smartFloodAttempts](smart.MinTargetsLimit),
++		)
++	})
++	return r.targets
++}
++
++func (r *smartFloodRetries) lookup(key smartFloodKey) *smartFloodAttempts {
++	attempts, _ := r.cache().Get(key)
++	return attempts
++}
++
++func (r *smartFloodRetries) record(key smartFloodKey, proxies []C.Proxy) {
++	attempts, _ := r.cache().GetOrStore(key, func() *smartFloodAttempts {
++		return &smartFloodAttempts{nodes: make(map[string]struct{})}
++	})
++	attempts.mu.Lock()
++	defer attempts.mu.Unlock()
++	for _, p := range proxies {
++		attempts.nodes[p.Name()] = struct{}{}
++	}
++}
++
++func (a *smartFloodAttempts) preferUntried(ranked []C.Proxy) []C.Proxy {
++	if a == nil {
++		return ranked
++	}
++	a.mu.Lock()
++	defer a.mu.Unlock()
++	var tried []C.Proxy
++	fresh := ranked[:0]
++	for _, p := range ranked {
++		if _, ok := a.nodes[p.Name()]; ok {
++			tried = append(tried, p)
++		} else {
++			fresh = append(fresh, p)
++		}
++	}
++	if len(fresh) != 0 && len(tried) < len(a.nodes) {
++		// Drop exits removed from the provider or made ineligible since the last race.
++		a.nodes = make(map[string]struct{}, len(tried))
++		for _, p := range tried {
++			a.nodes[p.Name()] = struct{}{}
++		}
++	}
++	if len(fresh) == 0 && len(tried) > 0 {
++		// All currently eligible nodes have been tried. Open a new pass.
++		for name := range a.nodes {
++			delete(a.nodes, name)
++		}
++	}
++	return append(fresh, tried...)
++}
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -133,6 +133,7 @@
+ 	suppressStats atomic.Bool
+ 	suppressCount atomic.Int64
+ 	suppressLast  atomic.Int64
++	floodRetries  smartFloodRetries
+ 
+ 	probeThrottle smart.ProbeThrottle
+ 	lossSampler   *tcpstats.LossSampler
+@@ -257,6 +258,9 @@
+ 			s.store.DeleteUnwrapResult(s.Name(), s.configName, target, asn, selection.cached)
+ 		}
+ 		if shouldRecordSmartDialFailure(ctx, err) {
++			if selection.flight != nil && !selection.fixed && s.suppressStats.Load() {
++				s.floodRetries.record(smartFloodKey{selection.flightKey, metadata.RemoteAddress()}, proxies)
++			}
+ 			s.groupDialFailed(proxies, err)
+ 		}
+ 		s.finishDialSelection(ctx, selection, "", err)
+@@ -727,11 +731,11 @@
+ 	}
+ 
+ 	if len(selected) >= len(all) {
+-		return s.limitPriorityCandidates(selected, minCount, opts.reserveWinner)
+-	}
+-
+-	if len(selected) >= minCount && !opts.checkPriority {
+-		return s.limitPriorityCandidates(selected, minCount, opts.reserveWinner)
++		return s.limitPriorityCandidates(opts.retry.preferUntried(selected), minCount, opts.reserveWinner)
++	}
++
++	if len(selected) >= minCount && !opts.checkPriority && opts.retry == nil {
++		return s.limitPriorityCandidates(opts.retry.preferUntried(selected), minCount, opts.reserveWinner)
+ 	}
+ 
+ 	hasPriority := len(s.policyPriority) > 0
+@@ -815,7 +819,7 @@
+ 
+ 	for _, kp := range filtered {
+ 		selected = append(selected, kp.proxy)
+-		if len(selected) >= minCount && !opts.checkPriority {
++		if len(selected) >= minCount && !opts.checkPriority && opts.retry == nil {
+ 			break
+ 		}
+ 	}
+@@ -840,7 +844,7 @@
+ 				!s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
+ 				selected = append(selected, p)
+ 			}
+-			if len(selected) >= minCount && !opts.checkPriority {
++			if len(selected) >= minCount && !opts.checkPriority && opts.retry == nil {
+ 				break
+ 			}
+ 		}
+@@ -854,7 +858,7 @@
+ 				if p.AliveForTestUrl(s.testUrl) && (!isUDP || p.SupportUDP()) && !s.exitWatch.Defer(wildcardTarget, p.Name(), now, smart.ProbeTimeout) {
+ 					selected = append(selected, p)
+ 				}
+-				if len(selected) >= minCount && !opts.checkPriority {
++				if len(selected) >= minCount && !opts.checkPriority && opts.retry == nil {
+ 					break
+ 				}
+ 			}
+@@ -870,7 +874,7 @@
+ 					continue
+ 				}
+ 				selected = append(selected, p)
+-				if len(selected) >= minCount && !opts.checkPriority {
++				if len(selected) >= minCount && !opts.checkPriority && opts.retry == nil {
+ 					break
+ 				}
+ 			}
+@@ -894,7 +898,7 @@
+ 			}
+ 		}
+ 	}
+-	return s.limitPriorityCandidates(selected, minCount, opts.reserveWinner)
++	return s.limitPriorityCandidates(opts.retry.preferUntried(selected), minCount, opts.reserveWinner)
+ }
+ 
+ func (s *Smart) getPriorityFactor(proxyName string) float64 {
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -69,6 +69,9 @@
+ 		}
+ 
+ 		freshOpts := smartSelectionOptions{fresh: true, dialID: smartDialID(ctx), checkPriority: opts.checkPriority}
++		if metadata.NetWork == C.TCP && s.suppressStats.Load() {
++			freshOpts.retry = s.floodRetries.lookup(smartFloodKey{state.key, metadata.RemoteAddress()})
++		}
+ 		if len(latest) > 0 && latestState.cached != nil {
+ 			freshOpts.reserveWinner = latestState.cached.Proxy
+ 		}
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -28,6 +28,7 @@
+ 	cachedOnly    bool
+ 	checkPriority bool
+ 	reserveWinner string
++	retry         *smartFloodAttempts
+ 	dialID        uint64
+ }
+ 

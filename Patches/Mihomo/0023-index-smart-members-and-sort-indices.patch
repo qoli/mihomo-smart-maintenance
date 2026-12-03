@@ -1,0 +1,222 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -113,6 +113,8 @@
+ 	weightModel    *lightgbm.WeightModel
+ 	policyPriority []priorityRule
+ 	priorityCache  xsync.Map[string, float64]
++	members        atomic.Pointer[smartMembers]
++	membersMu      sync.Mutex
+ 	sampleRate     float64
+ 	useLightGBM    bool
+ 	collectData    bool
+@@ -676,15 +678,17 @@
+ }
+ 
+ func (s *Smart) filterProxies(metadata *C.Metadata, names []string, weights []float64, all []C.Proxy, minCount int, opts smartSelectionOptions) []C.Proxy {
+-	seen := make(map[string]bool, len(all))
+-	unique := make([]C.Proxy, 0, len(all))
+-	for _, p := range all {
+-		if !seen[p.Name()] {
+-			seen[p.Name()] = true
+-			unique = append(unique, p)
+-		}
+-	}
+-	all = unique
++	if opts.members == nil || len(opts.members.byName) != len(all) {
++		seen := make(map[string]bool, len(all))
++		unique := make([]C.Proxy, 0, len(all))
++		for _, p := range all {
++			if !seen[p.Name()] {
++				seen[p.Name()] = true
++				unique = append(unique, p)
++			}
++		}
++		all = unique
++	}
+ 	eligibility := s.proxyEligibility(metadata)
+ 	wildcardTarget := metadata.WildcardTarget
+ 	isUDP := metadata.NetWork == C.UDP
+@@ -793,8 +797,8 @@
+ 		return a.index < b.index
+ 	}
+ 
+-	filtered := make([]keyedProxy, 0, len(all))
+-	for _, kp := range ranked {
++	filtered := make([]int, 0, len(all))
++	for i, kp := range ranked {
+ 		name := kp.proxy.Name()
+ 		if eligibility.cooling(name) {
+ 			continue
+@@ -816,13 +820,13 @@
+ 		if s.exitWatch.Defer(wildcardTarget, name, now, smart.ProbeTimeout) {
+ 			continue
+ 		}
+-		filtered = append(filtered, kp)
+-	}
+-
+-	sort.SliceStable(filtered, func(i, j int) bool { return less(filtered[i].key, filtered[j].key) })
+-
+-	for _, kp := range filtered {
+-		selected = append(selected, kp.proxy)
++		filtered = append(filtered, i)
++	}
++
++	sort.SliceStable(filtered, func(i, j int) bool { return less(ranked[filtered[i]].key, ranked[filtered[j]].key) })
++
++	for _, idx := range filtered {
++		selected = append(selected, ranked[idx].proxy)
+ 		if len(selected) >= minCount && !opts.checkPriority && opts.retry == nil {
+ 			break
+ 		}
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -48,7 +48,7 @@
+ 
+ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata) (smartDialSelection, error) {
+ 	all := s.GetProxies(true)
+-	opts := smartSelectionOptions{cachedOnly: true, checkPriority: metadata.NetWork == C.TCP && len(s.policyPriority) > 0}
++	opts := smartSelectionOptions{members: s.memberIndex(all), cachedOnly: true, checkPriority: metadata.NetWork == C.TCP && len(s.policyPriority) > 0}
+ 	proxies, asn, state := s.selectProxiesWithState(metadata, all, opts)
+ 	reuse := smartDialSelection{proxies: proxies, asnNumber: asn, cached: state.cached}
+ 	if state.fixed || (len(proxies) > 0 && !state.cacheExpired && state.reselect == "") {
+@@ -68,7 +68,7 @@
+ 			return smartDialSelection{proxies: latest, asnNumber: latestASN, cached: latestState.cached}, nil
+ 		}
+ 
+-		freshOpts := smartSelectionOptions{fresh: true, dialID: smartDialID(ctx), checkPriority: opts.checkPriority}
++		freshOpts := smartSelectionOptions{members: opts.members, fresh: true, dialID: smartDialID(ctx), checkPriority: opts.checkPriority}
+ 		if metadata.NetWork == C.TCP && s.suppressStats.Load() {
+ 			freshOpts.retry = s.floodRetries.lookup(smartFloodKey{state.key, metadata.RemoteAddress()})
+ 		}
+@@ -118,7 +118,7 @@
+ 	if err != nil {
+ 		return smartDialSelection{}, fmt.Errorf("smart selection wait failed for %s: %w", metadata.SmartTarget, err)
+ 	}
+-	proxy, err := findSmartProxyByName(all, winner)
++	proxy, err := opts.members.find(all, winner)
+ 	if err != nil {
+ 		return smartDialSelection{}, err
+ 	}
+@@ -260,7 +260,7 @@
+ 	}
+ 
+ 	if selected := s.selected.Load(); selected != "" {
+-		if proxy, err := findSmartProxyByName(proxies, selected); err == nil {
++		if proxy, err := opts.members.find(proxies, selected); err == nil {
+ 			state.fixed = true
+ 			return []C.Proxy{proxy}, asnNumber, state
+ 		}
+@@ -269,10 +269,10 @@
+ 	if !opts.fresh {
+ 		state.cached, state.cacheExpired = s.store.GetUnwrapResult(s.Name(), s.configName, cacheTarget, cacheASN)
+ 		if state.cached != nil {
+-			if proxy, err := findSmartProxyByName(proxies, state.cached.Proxy); err == nil {
++			if proxy, err := opts.members.find(proxies, state.cached.Proxy); err == nil {
+ 				eligibility := s.proxyEligibility(metadata)
+ 				if eligibility.exclusion(proxy) == "" {
+-					if opts.checkPriority && !state.cacheExpired {
++					if opts.checkPriority && !state.cacheExpired && (opts.members == nil || s.getPriorityFactor(state.cached.Proxy) != opts.members.maxPriority) {
+ 						state.reselect = s.priorityRecheck(eligibility.now, state.cached, proxies, eligibility)
+ 					}
+ 					return []C.Proxy{proxy}, asnNumber, state
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -26,6 +26,7 @@
+ 	fresh         bool
+ 	strictHealth  bool
+ 	cachedOnly    bool
++	members       *smartMembers
+ 	checkPriority bool
+ 	reserveWinner string
+ 	retry         *smartFloodAttempts
+@@ -195,11 +196,13 @@
+ 	}
+ 	chosen := make(map[string]bool, limit)
+ 	tiers := make(map[float64]bool)
+-	for _, p := range ranked {
+-		if p.Name() == winner {
+-			chosen[winner] = true
+-			tiers[s.getPriorityFactor(winner)] = true
+-			break
++	if winner != "" {
++		for _, p := range ranked {
++			if p.Name() == winner {
++				chosen[winner] = true
++				tiers[s.getPriorityFactor(winner)] = true
++				break
++			}
+ 		}
+ 	}
+ 	for _, p := range ranked {
+@@ -223,6 +226,9 @@
+ 		if chosen[p.Name()] {
+ 			selected = append(selected, p)
+ 			delete(chosen, p.Name())
++			if len(chosen) == 0 {
++				break
++			}
+ 		}
+ 	}
+ 	return selected
+diff --git a/adapter/outboundgroup/smart_members.go b/adapter/outboundgroup/smart_members.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_members.go
+@@ -0,0 +1,54 @@
++package outboundgroup
++
++import (
++	"math"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// GroupBase publishes a new backing array whenever provider membership changes.
++// Keep the slice alive so a later generation cannot reuse its address.
++type smartMembers struct {
++	all         []C.Proxy
++	byName      map[string]int
++	maxPriority float64
++}
++
++func (s *Smart) memberIndex(all []C.Proxy) *smartMembers {
++	if len(all) == 0 {
++		return nil
++	}
++	matches := func(m *smartMembers) bool {
++		return m != nil && len(m.all) == len(all) && &m.all[0] == &all[0]
++	}
++	if current := s.members.Load(); matches(current) {
++		return current
++	}
++	s.membersMu.Lock()
++	defer s.membersMu.Unlock()
++	if current := s.members.Load(); matches(current) {
++		return current
++	}
++	m := &smartMembers{all: all, byName: make(map[string]int, len(all))}
++	for i, p := range all {
++		name := p.Name()
++		if _, ok := m.byName[name]; ok {
++			continue
++		}
++		m.byName[name] = i
++		if f := s.getPriorityFactor(name); math.IsNaN(f) || f > m.maxPriority {
++			m.maxPriority = f
++		}
++	}
++	s.members.Store(m)
++	return m
++}
++
++func (m *smartMembers) find(all []C.Proxy, name string) (C.Proxy, error) {
++	if m != nil {
++		if index, ok := m.byName[name]; ok && all[index].Name() == name {
++			return all[index], nil
++		}
++	}
++	return findSmartProxyByName(all, name)
++}

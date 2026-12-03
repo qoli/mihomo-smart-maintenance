@@ -71,6 +71,9 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A12：Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch](../Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | T03、M01 | SC-03、05、06 | H05；[候選差異](#a12) |
 | [A19：Patches/Mihomo/0019-prefer-clean-direct-dns.patch](../Patches/Mihomo/0019-prefer-clean-direct-dns.patch) | [T13](PATCH_INTENT_SOURCES.md#t13) | DNS-01、DT-01 | 使用者接受的 [DIRECT 乾淨 DNS 主備](#a19)；明確 opt-in 的目的 IP 例外 |
 | [A20：Patches/Mihomo/0020-invalidate-failed-tcp-winners.patch](../Patches/Mihomo/0020-invalidate-failed-tcp-winners.patch) | [T14](PATCH_INTENT_SOURCES.md#t14) | SC-01、02、03 | [TCP 逾時後的 winner 失效](#a20)；快取信任與節點失敗記帳分開 |
+| [A21 0021-advance-flooded-tcp-elections.patch](../Patches/Mihomo/0021-advance-flooded-tcp-elections.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-02, SC-03 | [維護意圖](#a21) |
+| [A22 0022-confirm-connect-errors-before-provider-sweep.patch](../Patches/Mihomo/0022-confirm-connect-errors-before-provider-sweep.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-03 | [維護意圖](#a22) |
+| [A23 0023-index-smart-members-and-sort-indices.patch](../Patches/Mihomo/0023-index-smart-members-and-sort-indices.patch) | [T15](PATCH_INTENT_SOURCES.md#t15) | SC-02 | [維護意圖](#a23) |
 
 ## 歷史責任的設計邊界
 
@@ -419,3 +422,27 @@ winner，即使新結果仍是同名節點。其他 target 與 UDP 的 winner �
 靜默，驗證 50／2377 候選在 caller 與核心期限後，下一次請求重新競選且實際回傳 payload；
 原串流也持續交換資料。adapter deadline、取消、policy、範圍及晚到結果另有回歸。上游或
 整合重構等價提供這些行為後可縮小／退役，保留獨立測試；本機契約不是正式 router 驗收。
+
+<a id="a21"></a>
+
+### A21 洪峰期間的出口探索
+
+既有洪峰保護會停止逐節點的統計工作。TCP 競選中的出口全部撥號失敗時，短暫記住這次實際嘗試的名稱。下一輪對同一競選範圍及目的位址，依原有健康、冷卻和優先層規則，優先取尚未嘗試的候選。所有合資格候選都試過後重新開始一輪。該狀態只保存在本群組記憶體。
+
+若直接上游在啟用洪峰保護時可持續找到可用出口，並通過跨目的隔離、全壞及恢復契約，可退役 A21。
+
+<a id="a22"></a>
+
+### A22 故障觸發的健康檢查
+
+HTTP proxy 對 CONNECT 回 5xx，能確認當次代理有回應，目標可達性仍待判斷。當競選中所有錯誤均屬這種回應，Smart 在原有群組檢查的併發保護內，用設定的健康 URL 驗證此次失敗的出口。只要有一個出口探測失敗，便執行完整 provider 檢查。混合錯誤及傳輸故障沿用原有處理。
+
+若直接上游能同時控制單一目標故障造成的探測量，並在出口健康探測失敗時涵蓋完整 provider，可退役 A22。
+
+<a id="a23"></a>
+
+### A23 大集合的成員索引
+
+依 provider 成員快照記住每個名稱首次出現的位置及最高優先因子。沒有重名的快照可直接進入篩選，有重名時依既有順序去重。每次從當前成員位置讀取 adapter 和動態健康狀態。冷選擇沿用相同比較函式及穩定排序，將排序時搬移的元素縮小為整數索引。
+
+若直接上游在相同候選順序、同名替換、成員更新及優先層恢復契約下提供等價或更低的成本，可退役 A23。三項皆由 `large-group` 與相關選路契約覆蓋。
