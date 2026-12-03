@@ -1,0 +1,532 @@
+diff --git a/adapter/adapter.go b/adapter/adapter.go
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -9,6 +9,7 @@
+ 	"net"
+ 	"net/url"
+ 	"strings"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/atomic"
+@@ -50,6 +51,7 @@
+ }
+ 
+ type Proxy struct {
++	healthMu sync.Mutex // Serialize delayed publications with ordinary samples.
+ 	C.ProxyAdapter
+ 	alive   atomic.Bool
+ 	history *queue.Queue[C.DelayHistory]
+@@ -188,41 +190,61 @@
+ // URLTest get the delay for the specified URL
+ // implements C.Proxy
+ func (p *Proxy) URLTest(ctx context.Context, url string, expectedStatus utils.IntRanges[uint16]) (t uint16, err error) {
+-	var satisfied bool
+-
+-	defer func() {
+-		alive := err == nil
+-		record := C.DelayHistory{Time: time.Now()}
+-		if alive {
+-			record.Delay = t
+-		}
+-
++	t, satisfied, err := p.measureURL(ctx, url, expectedStatus)
++	p.healthMu.Lock()
++	p.recordURLTest(url, t, err == nil, satisfied, time.Now(), true)
++	p.healthMu.Unlock()
++	return t, err
++}
++
++// PreviewURLTest measures without writing health history. Its caller can commit
++// a successful observation once the same exit delivers a real connection.
++func (p *Proxy) PreviewURLTest(ctx context.Context, url string, expectedStatus utils.IntRanges[uint16]) func() bool {
++	started := time.Now()
++	t, satisfied, err := p.measureURL(ctx, url, expectedStatus)
++	if err != nil || !satisfied || ctx.Err() != nil {
++		return nil
++	}
++	observed := time.Now()
++	return func() bool {
++		p.healthMu.Lock()
++		defer p.healthMu.Unlock()
++		if state, ok := p.extra.Load(url); ok && state.history.Last().Time.After(started) {
++			return state.alive.Load()
++		}
++		updateGlobal := !p.history.Last().Time.After(started)
++		p.recordURLTest(url, t, true, true, observed, updateGlobal)
++		return true
++	}
++}
++
++func (p *Proxy) recordURLTest(url string, delay uint16, alive, satisfied bool, observed time.Time, updateGlobal bool) {
++	record := C.DelayHistory{Time: observed}
++	if alive {
++		record.Delay = delay
++	}
++	if updateGlobal {
+ 		p.alive.Store(alive)
+ 		p.history.Put(record)
+ 		if p.history.Len() > defaultHistoriesNum {
+ 			p.history.Pop()
+ 		}
+-
+-		state, _ := p.extra.LoadOrStoreFn(url, func() *internalProxyState {
+-			return &internalProxyState{
+-				history: queue.New[C.DelayHistory](defaultHistoriesNum),
+-				alive:   atomic.NewBool(true),
+-			}
+-		})
+-
+-		if !satisfied {
+-			record.Delay = 0
+-			alive = false
+-		}
+-
+-		state.alive.Store(alive)
+-		state.history.Put(record)
+-		if state.history.Len() > defaultHistoriesNum {
+-			state.history.Pop()
+-		}
+-
+-	}()
+-
++	}
++	state, _ := p.extra.LoadOrStoreFn(url, func() *internalProxyState {
++		return &internalProxyState{history: queue.New[C.DelayHistory](defaultHistoriesNum), alive: atomic.NewBool(true)}
++	})
++	if !satisfied {
++		record.Delay = 0
++		alive = false
++	}
++	state.alive.Store(alive)
++	state.history.Put(record)
++	if state.history.Len() > defaultHistoriesNum {
++		state.history.Pop()
++	}
++}
++
++func (p *Proxy) measureURL(ctx context.Context, url string, expectedStatus utils.IntRanges[uint16]) (t uint16, satisfied bool, err error) {
+ 	unifiedDelay := UnifiedDelay.Load()
+ 
+ 	addr, err := urlToMetadata(url)
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -265,7 +265,7 @@
+ 	var err error
+ 	if retry := selection.recovery; retry != nil {
+ 		p = proxies[0]
+-		conn, elapsed, err = s.dialDuringRecovery(ctx, p, metadata, dialStarted, retry.batch)
++		p, conn, elapsed, err = s.dialDuringRecovery(ctx, p, metadata, dialStarted, retry.batch)
+ 		if err == errSmartHealthRecovered {
+ 			// The replacement selection shares this flight and has no pending retry.
+ 			fresh, selectionErr := retry.reselect()
+@@ -647,7 +647,15 @@
+ }
+ 
+ func (s *Smart) ForceSet(name string) {
++	s.recovery.mu.Lock()
++	defer s.recovery.mu.Unlock()
+ 	s.selected.Store(name)
++	if name != "" {
++		s.recovery.pending.Store(nil)
++		if peek := s.recovery.preview; peek != nil {
++			peek.cancel()
++		}
++	}
+ }
+ 
+ func (s *Smart) Now() string {
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -75,11 +75,10 @@
+ 		if len(latest) > 0 && latestState.cached != nil {
+ 			freshOpts.reserveWinner = latestState.cached.Proxy
+ 		}
+-		// Capture an in-flight health batch before filtering. A completed batch
+-		// has already published its URL results into the adapters.
+-		pending := s.recovery.active.Load()
++		// Also capture a completed rejection with an unused preview opportunity.
++		pending := s.recovery.pending.Load()
+ 		selection, err := s.freshDialElection(metadata, all, freshOpts, state, flight)
+-		if err == nil && pending != nil && !selection.fixed && len(selection.proxies) == 1 && pending.failed == selection.proxies[0].Name() &&
++		if err == nil && pending != nil && pending.members == opts.members && !selection.fixed && len(selection.proxies) == 1 && pending.failed == selection.proxies[0].Name() &&
+ 			pending.election == state.key && pending.address == metadata.RemoteAddress() {
+ 			selection.recovery = &smartHealthRetry{batch: pending, reselect: func() (smartDialSelection, error) {
+ 				current := s.GetProxies(false)
+diff --git a/adapter/outboundgroup/smart_health_recovery.go b/adapter/outboundgroup/smart_health_recovery.go
+--- a/adapter/outboundgroup/smart_health_recovery.go
++++ b/adapter/outboundgroup/smart_health_recovery.go
+@@ -5,18 +5,23 @@
+ 	"errors"
+ 	"sync"
+ 	"sync/atomic"
++	"syscall"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/utils"
+ 	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
+ )
+ 
+ type smartHealthRecovery struct {
+-	mu      sync.Mutex
+-	episode atomic.Pointer[smartRecoveryEpisode]
+-	active  atomic.Pointer[smartHealthBatch]
+-	started time.Time
+-	offsets [maxSelected]int
++	mu       sync.Mutex
++	episode  atomic.Pointer[smartRecoveryEpisode]
++	active   atomic.Pointer[smartHealthBatch]
++	pending  atomic.Pointer[smartHealthBatch]
++	preview  *smartRecoveryPreview
++	ordinary uint64 // Batches for the current episode, guarded by mu.
++	started  time.Time
++	offsets  [maxSelected]int
+ }
+ 
+ // One preference per membership generation until an automatic TCP dial to
+@@ -34,7 +39,16 @@
+ 	}
+ 	target, _ := smartWinnerCacheScope(metadata, "")
+ 	if smartSelectionFlightKey(s.configName, s.Name(), target, metadata) == episode.election {
+-		r.episode.CompareAndSwap(episode, nil)
++		r.mu.Lock()
++		defer r.mu.Unlock()
++		if r.episode.CompareAndSwap(episode, nil) {
++			if p := r.pending.Load(); p != nil && p.episode == episode {
++				r.pending.Store(nil)
++			}
++			if p := r.preview; p != nil {
++				p.cancel()
++			}
++		}
+ 	}
+ }
+ 
+@@ -52,6 +66,9 @@
+ 
+ type smartHealthBatch struct {
+ 	failed, election, address string
++	members                   *smartMembers
++	episode                   *smartRecoveryEpisode
++	opportunity               bool
+ 	recovered                 chan struct{}
+ 	done                      chan struct{}
+ }
+@@ -143,26 +160,55 @@
+ 	}
+ 	r.offsets, r.started = offsets, time.Now()
+ 	if firstBatch {
+-		r.episode.Store(&smartRecoveryEpisode{generation: members.generation, election: batch.election, address: batch.address, started: r.started})
+-	}
++		r.ordinary = 0
++		episode = &smartRecoveryEpisode{generation: members.generation, election: batch.election, address: batch.address, started: r.started}
++		r.episode.Store(episode)
++	}
++	batch.members, batch.episode = members, episode
++	if episode.election == batch.election && episode.address == batch.address {
++		r.ordinary++
++		batch.opportunity = r.ordinary != 0 && r.ordinary&(r.ordinary+1) == 0
++	}
++	// Register the ordinary turn immediately, then drain a preempted preview
++	// before sending its probes. The copied cursor cannot consume this turn.
++	var drain <-chan struct{}
++	if p := r.preview; p != nil {
++		p.cancel()
++		drain = p.done
++	}
++	r.pending.Store(batch)
+ 	r.active.Store(batch)
+ 	go func() {
++		if drain != nil {
++			<-drain
++		}
++		log.Debugln("[Smart] Ordinary recovery batch: group=[%s] members=%d", s.Name(), len(cohort))
+ 		ctx, cancel := context.WithTimeout(s.ctx, time.Duration(s.testTimeout)*time.Millisecond)
+ 		defer cancel()
+ 		var first sync.Once
++		var inconclusive atomic.Bool
+ 		var wg sync.WaitGroup
+ 		for _, p := range cohort {
+ 			wg.Add(1)
+ 			go func(p C.Proxy) {
+ 				defer wg.Done()
+-				if _, err := p.URLTest(ctx, s.testUrl, expected); err == nil && p.AliveForTestUrl(s.testUrl) {
++				_, err := p.URLTest(ctx, s.testUrl, expected)
++				if err == nil && p.AliveForTestUrl(s.testUrl) {
+ 					first.Do(func() { close(batch.recovered) })
++					inconclusive.Store(true)
++				} else if err != nil && !onlyHTTPConnectServerErrors(err) && !errors.Is(err, syscall.ECONNREFUSED) {
++					inconclusive.Store(true)
+ 				}
+ 			}(p)
+ 		}
+ 		wg.Wait()
++		r.mu.Lock()
++		if !batch.opportunity || inconclusive.Load() || ctx.Err() != nil {
++			r.pending.CompareAndSwap(batch, nil)
++		}
++		r.active.CompareAndSwap(batch, nil)
+ 		close(batch.done)
+-		r.active.CompareAndSwap(batch, nil)
++		r.mu.Unlock()
+ 	}()
+ }
+ 
+@@ -175,10 +221,10 @@
+ 
+ // The previous singleton can itself recover. Start its real dial immediately
+ // and reopen the existing election only if an alternate verifies first.
+-func (s *Smart) dialDuringRecovery(ctx context.Context, p C.Proxy, metadata *C.Metadata, start time.Time, b *smartHealthBatch) (C.Conn, int64, error) {
++func (s *Smart) dialDuringRecovery(ctx context.Context, p C.Proxy, metadata *C.Metadata, start time.Time, b *smartHealthBatch) (C.Proxy, C.Conn, int64, error) {
+ 	select {
+ 	case <-b.recovered:
+-		return nil, 0, errSmartHealthRecovered
++		return nil, nil, 0, errSmartHealthRecovered
+ 	default:
+ 	}
+ 	attempt, cancel := context.WithCancelCause(ctx)
+@@ -195,20 +241,47 @@
+ 			}
+ 		}
+ 	}()
+-	select {
+-	case <-ctx.Done():
+-		return nil, 0, ctx.Err()
+-	case <-b.recovered:
+-		return nil, 0, errSmartHealthRecovered
+-	case r := <-result:
+-		if ctx.Err() != nil {
+-			r.err = ctx.Err()
+-		}
+-		if r.err != nil && r.conn != nil {
+-			r.conn.Close()
+-			r.conn = nil
+-		}
+-		return r.conn, r.connectTime, r.err
++	// The leader owns the timer and the original dial. Followers share its flight.
++	var tick <-chan time.Time
++	done := b.done
++	if !b.opportunity {
++		done = nil
++	}
++	deadline, bounded := ctx.Deadline()
++	midpoint := start.Add(deadline.Sub(start) / 2)
++	offers := make(chan smartPreviewOffer)
++	for {
++		select {
++		case <-ctx.Done():
++			return nil, nil, 0, ctx.Err()
++		case <-b.recovered:
++			return nil, nil, 0, errSmartHealthRecovered
++		case <-done:
++			done = nil
++			if bounded && s.recovery.pending.Load() == b && (time.Now().Before(midpoint) || time.Until(deadline)/2 >= time.Duration(s.testTimeout)*time.Millisecond) {
++				timer := time.NewTimer(time.Until(midpoint))
++				defer timer.Stop()
++				tick = timer.C
++			}
++		case <-tick:
++			tick = nil
++			s.startRecoveryPreview(attempt, metadata, b, deadline, offers)
++		case offer := <-offers:
++			if !s.acceptPreview(attempt, metadata, b, offer) {
++				offer.conn.Close()
++				continue
++			}
++			return offer.proxy, offer.conn, offer.elapsed, nil
++		case r := <-result:
++			if ctx.Err() != nil {
++				r.err = ctx.Err()
++			}
++			if r.err != nil && r.conn != nil {
++				r.conn.Close()
++				r.conn = nil
++			}
++			return p, r.conn, r.connectTime, r.err
++		}
+ 	}
+ }
+ 
+@@ -216,7 +289,14 @@
+ func (r *smartHealthRecovery) waitForClose() {
+ 	r.mu.Lock()
+ 	active := r.active.Load()
++	preview := r.preview
++	if preview != nil {
++		preview.cancel()
++	}
+ 	r.mu.Unlock()
++	if preview != nil {
++		<-preview.done
++	}
+ 	if active != nil {
+ 		<-active.done
+ 	}
+diff --git a/adapter/outboundgroup/smart_recovery_preview.go b/adapter/outboundgroup/smart_recovery_preview.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_recovery_preview.go
+@@ -0,0 +1,143 @@
++package outboundgroup
++
++import (
++	"context"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/common/utils"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
++)
++
++// Only adapters that can measure without publishing may take part.
++type smartURLPreviewer interface {
++	PreviewURLTest(context.Context, string, utils.IntRanges[uint16]) func() bool
++}
++
++type smartRecoveryPreview struct {
++	ctx    context.Context
++	cancel context.CancelFunc
++	done   chan struct{}
++}
++
++type smartMeasuredExit struct {
++	proxy  C.Proxy
++	commit func() bool
++}
++
++type smartPreviewOffer struct {
++	smartMeasuredExit
++	preview  *smartRecoveryPreview
++	conn     C.Conn
++	elapsed  int64
++	accepted chan struct{}
++}
++
++func (s *Smart) startRecoveryPreview(demand context.Context, metadata *C.Metadata, batch *smartHealthBatch, deadline time.Time, offers chan<- smartPreviewOffer) {
++	r := &s.recovery
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	if demand.Err() != nil || s.ctx.Err() != nil || s.selected.Load() != "" || r.active.Load() != nil || r.preview != nil || r.pending.Load() != batch || r.episode.Load() != batch.episode {
++		return
++	}
++	if s.selectionCoordinator.hasCompetingFlight(batch.election) || s.memberIndex(s.GetProxies(false)) != batch.members {
++		return
++	}
++	expected, err := utils.NewUnsignedRanges[uint16](s.expectedStatus)
++	if err != nil {
++		return
++	}
++	offsets := r.offsets
++	cohort := s.recoveryCohort(batch.members, batch.failed, s.proxyEligibility(metadata), &offsets, false)
++	// Reserve half the remaining interval for cancellation and the ordinary
++	// turn. The configured health timeout can shorten a preview further.
++	budget := time.Until(deadline) / 2
++	if limit := time.Duration(s.testTimeout) * time.Millisecond; limit < budget {
++		budget = limit
++	}
++	if len(cohort) == 0 || budget <= 0 || demand.Err() != nil {
++		return
++	}
++	ctx, cancel := context.WithTimeout(demand, budget)
++	preview := &smartRecoveryPreview{ctx: ctx, cancel: cancel, done: make(chan struct{})}
++	r.pending.Store(nil)
++	r.preview = preview
++	target := metadata.Clone()
++	log.Debugln("[Smart] Recovery preview: group=[%s] members=%d", s.Name(), len(cohort))
++	go s.runRecoveryPreview(preview, batch, cohort, expected, target, offers)
++}
++
++func (s *Smart) previewEligible(metadata *C.Metadata, b *smartHealthBatch, p C.Proxy) bool {
++	if s.selected.Load() != "" || s.ctx.Err() != nil || s.memberIndex(s.GetProxies(false)) != b.members {
++		return false
++	}
++	e := s.proxyEligibility(metadata)
++	reason := e.exclusion(p)
++	return (reason == "health-check" || reason == "") && !e.hostFailed(p.Name())
++}
++
++func (s *Smart) runRecoveryPreview(preview *smartRecoveryPreview, batch *smartHealthBatch, cohort []C.Proxy, expected utils.IntRanges[uint16], metadata *C.Metadata, offers chan<- smartPreviewOffer) {
++	ctx := preview.ctx
++	samples := make(chan smartMeasuredExit, len(cohort))
++	var workers sync.WaitGroup
++	for _, p := range cohort {
++		probe, ok := p.(smartURLPreviewer)
++		if !ok {
++			continue
++		}
++		workers.Add(1)
++		go func(p C.Proxy, probe smartURLPreviewer) {
++			defer workers.Done()
++			if commit := probe.PreviewURLTest(ctx, s.testUrl, expected); commit != nil {
++				samples <- smartMeasuredExit{p, commit}
++			}
++		}(p, probe)
++	}
++	go func() { workers.Wait(); close(samples) }()
++	// Only the selected connection is returned to the caller. Health success
++	// without a successful application CONNECT publishes nothing.
++	for sample := range samples {
++		if ctx.Err() != nil || !s.previewEligible(metadata, batch, sample.proxy) {
++			continue
++		}
++		start := time.Now()
++		conn, err := sample.proxy.DialContext(ctx, metadata.Clone())
++		if err != nil || ctx.Err() != nil {
++			if conn != nil {
++				conn.Close()
++			}
++			continue
++		}
++		offer := smartPreviewOffer{sample, preview, conn, time.Since(start).Milliseconds(), make(chan struct{})}
++		select {
++		case offers <- offer:
++			select {
++			case <-offer.accepted:
++			case <-ctx.Done():
++			}
++		case <-ctx.Done():
++			conn.Close()
++		}
++	}
++	preview.cancel()
++	s.recovery.mu.Lock()
++	s.recovery.preview = nil
++	close(preview.done)
++	s.recovery.mu.Unlock()
++}
++
++func (s *Smart) acceptPreview(ctx context.Context, metadata *C.Metadata, batch *smartHealthBatch, offer smartPreviewOffer) bool {
++	r := &s.recovery
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	defer close(offer.accepted)
++	if ctx.Err() != nil || offer.preview.ctx.Err() != nil || r.preview != offer.preview || r.episode.Load() != batch.episode || !s.previewEligible(metadata, batch, offer.proxy) {
++		return false
++	}
++	if !offer.commit() {
++		return false
++	}
++	offer.preview.cancel()
++	return true
++}
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -121,6 +121,13 @@
+ 	return flight, true
+ }
+ 
++// Only the optional recovery preview yields to other active elections.
++func (c *smartSelectionCoordinator) hasCompetingFlight(key string) bool {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	return len(c.flights) > 1 || (len(c.flights) == 1 && c.flights[key] == nil)
++}
++
+ func (c *smartSelectionCoordinator) finish(key string, flight *smartSelectionFlight, winner string, err error) {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()

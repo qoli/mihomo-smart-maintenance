@@ -502,5 +502,27 @@
     ],
     "test_suite": "recovery-prior",
     "evidence_directory": ".runtime/smart-recovery-prior-20261204-001"
+  },
+  "0027-preview-smart-recovery-without-consuming-ordinary-turn.patch": {
+    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
+    "purpose": "同一目的仍有自動 TCP 撥號等待時，在已拒絕的普通批後試探下一批，保留晚恢復出口原有的輪替機會。",
+    "contracts": [
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "上游能用可比探測成本縮短恢復延遲，保留晚恢復出口的普通批、健康歷史及業務交付契約。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/adapter.go",
+      "adapter/outboundgroup",
+      "adapter/outbound/http.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a27",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t19"
+    ],
+    "test_suite": "recovery-preview",
+    "evidence_directory": ".runtime/smart-recovery-0027-001"
   }
 }

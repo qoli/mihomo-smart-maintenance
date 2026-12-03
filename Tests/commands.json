@@ -457,5 +457,23 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "recovery-preview": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartRecoveryPreview",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

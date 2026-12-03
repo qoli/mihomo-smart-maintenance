@@ -472,3 +472,11 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
 2026-12-04 04:34（Asia/Shanghai），使用者看過 iStoreOS VM 對照後明確要求採用 0025，接受 P95 改善未達原訂 5 秒的結果。主組 8 案在 30 秒內恢復的數量由 3 增至 6，另 20 組配對的 P50 由 10.134 秒降至 2.570 秒，P95 由 15.219 秒降至 15.174 秒。唯一恢復者沒有同 URL 歷史時，兩種規模的對照均多等約 5.04 秒。兩組暖機 P95 也略超出基線重跑的比較範圍。原實驗保留其預設門檻及量測結果，此次決定採用該版來源。[使用者採用決定](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T04-34-25-01a23cb4-45f3-7a21-afc3-2d4922534fdf_01a23d9d-8dff-7242-beb3-006a7d2b990e.jsonl:8)
 
 受測基線為 `1f6149906947095db4c03ca3e1e103c5419e5b85`，實驗與逐案紀錄見 `.runtime/smart-recovery-prior-20261204-001/report.md` 及 localClash 的 `.runtime/istoreos-acceptance/smart-prior-20261204/oracle/report.md`。本次根目錄來源重播及建置證據保存在 `.runtime/smart-prior-adoption-20261204-001/`。
+
+<a id="t19"></a>
+
+### T19 以 0025 為基線，在 iStoreOS 檢查 0027 的晚恢復出口
+
+2026-12-04（Asia/Shanghai），使用者同意依 `.runtime/smart-recovery-0027-objective/objective.md` 實作與配對。首要條件是試探時曾拒絕的出口稍後恢復時，仍能在原普通批交付。基線維護提交為 `4ff529b2317b083dd121af37bc660ad5500b540b`，0026 的配對及診斷見 `.runtime/smart-recovery-cadence-0026-001/report.md`。
+
+2026-12-04 07:01（Asia/Shanghai），使用者在「優化 mihomo 大規模出口性能」對話中確認採用 0027 作為新的來源基線。100 與 2,377 成員的配對均驗證，試探遭拒後才恢復的出口仍於原普通批交付。固定 20 案兩版全部送達，P95 從 15.166 秒降至 12.639 秒，後續 502 由 18 次降至 12 次，自動健康 CONNECT 則由 380 增至 440 次。受測 Linux amd64-v1 核心的 SHA-256 為 `d3335d65fdab6274fd8202786d5089fab1e66a756c4580a65b5675d69a12088d`。[使用者採用決定](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T04-34-25-01a23cb4-45f3-7a21-afc3-2d4922534fdf_01a23d9d-8dff-7242-beb3-006a7d2b990e.jsonl:2783) · [iStoreOS VM 配對報告](/Volumes/Data/Github/localClash/.runtime/istoreos-acceptance/smart-cadence-0027-001/report.md)
