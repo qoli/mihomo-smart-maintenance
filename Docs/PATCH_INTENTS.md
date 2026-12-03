@@ -70,6 +70,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A11：Patches/Mihomo/0011-observe-connection-phases.patch](../Patches/Mihomo/0011-observe-connection-phases.patch) | T01、M01 | SC-05 | H03；[候選差異](#a11) |
 | [A12：Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch](../Patches/Mihomo/0012-recover-query-scoped-smart-doh.patch) | T03、M01 | SC-03、05、06 | H05；[候選差異](#a12) |
 | [A19：Patches/Mihomo/0019-prefer-clean-direct-dns.patch](../Patches/Mihomo/0019-prefer-clean-direct-dns.patch) | [T13](PATCH_INTENT_SOURCES.md#t13) | DNS-01、DT-01 | 使用者接受的 [DIRECT 乾淨 DNS 主備](#a19)；明確 opt-in 的目的 IP 例外 |
+| [A20：Patches/Mihomo/0020-invalidate-failed-tcp-winners.patch](../Patches/Mihomo/0020-invalidate-failed-tcp-winners.patch) | [T14](PATCH_INTENT_SOURCES.md#t14) | SC-01、02、03 | [TCP 逾時後的 winner 失效](#a20)；快取信任與節點失敗記帳分開 |
 
 ## 歷史責任的設計邊界
 
@@ -278,6 +279,9 @@ CDN 排除表已退役。A13 僅保留 googlevideo wildcard、影片協定範圍
 有界延後啟動是機制，A15 才擁有倍率先發策略；上游同一實際撥號／取消／期限斷言等價可退出。
 對應 suite：`dial-budget`。
 
+A20 修復本維護組合把快取失效也綁在相同失敗記帳條件的缺口；本段的取消／期限不計
+節點故障契約繼續有效。不能以保護節點統計為由持續重用已經建連逾時的 winner。
+
 <a id="a15"></a>
 ### A15：恢復高優先層後，新請求有重新比選機會
 
@@ -397,3 +401,21 @@ source 快取、並發執行方式與時間分配是實作選擇；兩階段不�
 來源採任務身分登記，首次登記時尚無功能提交，不捏造 origin_commit；registry 支援具
 來源引用的 origin_task。後續提交與 iStoreOS 驗收授權見 T13。上游在相同設定／故障／取消／恢復及真實 TCP／UDP、代理目的地
 契約等價時可以退出 Patch；測試獨立保留，不以 helper 名稱或目前快取形狀限制上游改進。
+
+<a id="a20"></a>
+### A20：TCP 建連逾時後釋放本次快取信任
+
+T14 明示修復已快取出口 CONNECT 靜默後反覆等待、仍不重新競選的 Bug。診斷證據把
+winner 留存定位到 A07／A14 的整合：只有可記帳的節點失敗才刪除 winner，caller／核心／
+adapter deadline 因既有分類而一起跳過。相同 pin 的直接上游已有 TCP 失敗後刪除 winner
+的路徑；本次不宣稱這個條件耦合是已證實的上游缺陷。
+
+修復只影響本次 TCP 選路結果的快取信任；deadline 不因此計為節點故障，不新增請求內
+重試、不延長期限，也不關閉既有串流。明確取消、競速取消、request policy 與尚未開始
+撥號的過期請求保留快取。條件刪除沿用 A07 的結果身分，晚到失敗不能刪除另一個新
+winner，即使新結果仍是同名節點。其他 target 與 UDP 的 winner 範圍保持獨立。
+
+對應 suite：`winner-failure`。獨立契約從真實 HTTP CONNECT 建立 winner，再令新 CONNECT
+靜默，驗證 50／2377 候選在 caller 與核心期限後，下一次請求重新競選且實際回傳 payload；
+原串流也持續交換資料。adapter deadline、取消、policy、範圍及晚到結果另有回歸。上游或
+整合重構等價提供這些行為後可縮小／退役，保留獨立測試；本機契約不是正式 router 驗收。

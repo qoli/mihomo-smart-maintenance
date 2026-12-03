@@ -13,3 +13,4 @@
 0011-observe-connection-phases.patch
 0012-recover-query-scoped-smart-doh.patch
 0019-prefer-clean-direct-dns.patch
+0020-invalidate-failed-tcp-winners.patch

@@ -368,5 +368,30 @@
       "Docs/PATCH_INTENT_SOURCES.md#t13"
     ],
     "test_suite": "direct-clean"
+  },
+  "0020-invalidate-failed-tcp-winners.patch": {
+    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
+    "purpose": "TCP cached winner 建連逾時後條件失效，將快取信任與節點失敗記帳分開；保留明確取消、request policy、原期限、範圍隔離及晚到結果身分。",
+    "contracts": [
+      "SC-01",
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "無此修復的 Smart 在真實 CONNECT 靜默、caller／核心／adapter deadline 後能恢復，取消與 policy 不刪 winner，舊請求不能刪新結果，既有串流持續交換資料；保留獨立契約測試。",
+    "status": "new-user-authorized-bugfix",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "component/smart/cache.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a20",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t14"
+    ],
+    "test_suite": "winner-failure",
+    "integration_notes": "修復目前 0007／0014 的整合耦合；同 pin 直接上游 TCP 失敗路徑已有 DeleteUnwrapResult，不能將本次分類耦合歸因為已證實的上游缺陷。只改 TCP 建連失敗的快取失效，不新增重試、全域節點懲罰或 UDP 交付策略。",
+    "evidence_directory": ".runtime/winner-timeout-20261204-final-001"
   }
 }

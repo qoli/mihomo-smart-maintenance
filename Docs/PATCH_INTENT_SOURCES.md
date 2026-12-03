@@ -418,3 +418,35 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
   仍保留所指定 IP。這是既有承諾的修復，沒有新增使用者要求。透明入站僅見目的 IP，
   無法區分共用同 IP 的字面輸入與先前 DNS 查詢，此時仍按既有映射處理。
   首次失敗與回驗由 localClash 的 `20261202-direct-clean-a546c31-001` run evidence 保存。
+
+<a id="t14"></a>
+### T14：修復 TCP 失敗後 winner 留存
+
+Thread：`01a23cb4-45f3-7a21-afc3-2d4922534fdf`，來源標題「優化 mihomo 大規模出口性能」。
+Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenance`。
+本次 rollout：
+`/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl`。
+
+- **使用者明示：** 2026-12-04 00:36:36（Asia/Shanghai）指出「這個失敗後 winner 留存問題，
+  是一個Bug」，並要求「你建立 patch 去修復它。」
+  [原文第 177 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl:177)。
+  首次授權是建立與驗證修復 Patch；Git refs 與發布的後續授權見下段，正式 router 切換未包含。
+- **症狀與因果證據：** 前置實驗 thread `01a23bf4-1a73-72e0-948f-de82b2a4e111` 的
+  2026-12-03 22:39:09 結果在第二段 rollout 第 455 行；路徑為
+  `/Users/ronnie/.codex/sessions/2026/12/03/rollout-2026-12-03T21-54-40-01a23bf4-1a73-72e0-948f-de82b2a4e111_01a23c2f-9286-7740-8071-bfd4c4623d04.jsonl`。
+  50／2377 候選各有四次約 5 秒的 cached CONNECT 逾時，未重新競選；另以 500 ms budget
+  做失敗後清 cache 的隔離對照，成功由 0/60 變 57/60。原始 run 留在 localClash 的
+  `.runtime/smart-selection-scaling/failures-20261203-native-v2/` 與 `failures-20261203-diagnostic/`。
+  CONNECT 靜默是受控故障，不證明某條正式出口無回應的網路原因。
+- **歸因限制：** 使用者描述上游一直未修；本輪核對同一鎖定 pin 的直接上游，發現 TCP
+  `tryDial` 已在失敗後呼叫 `DeleteUnwrapResult`。本次修的是 A07／A14 的維護整合耦合，
+  不把它倒寫成上游已證實的缺陷，也不宣稱其他上游版本或正式網路現象已驗證。
+- **實作與契約：** winner 是否仍可重用與節點失敗是否可記帳分開，TCP deadline 後條件
+  失效本次 winner；取消、policy、原總期限及新結果身分保留。範圍限 TCP 建連失敗，
+  UDP 交付與 flood 學習另有責任。A20 關聯 SC-01／02／03，獨立測試與執行結果由本輪
+  `.runtime/winner-timeout-20261204-*` run evidence 保存，未捏造尚未建立的 origin commit。
+- **後續授權：** 2026-12-04 01:11:16（Asia/Shanghai）使用者要求 Git commit／push 後，
+  安排子代理發布新的 Mihomo 核心並監視 CI
+  （[原文第 518 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T00-19-37-01a23cb4-45f3-7a21-afc3-2d4922534fdf.jsonl:518)）。
+  沿用本 repo 的手動 Release pinned Smart、固定維護 commit tag 與 Alpha prerelease／GHCR alpha
+  流程；發布與 CI 證據由對應 Actions run／Release 擁有，不因此提高正式 router 驗收結果。

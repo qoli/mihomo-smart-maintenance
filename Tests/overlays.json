@@ -96,5 +96,9 @@
   {
     "source": "Tests/Contracts/tunnel/direct_clean_test.go",
     "destination": "tunnel/direct_clean_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_winner_failure_test.go",
+    "destination": "adapter/outboundgroup/smart_winner_failure_test.go"
   }
 ]

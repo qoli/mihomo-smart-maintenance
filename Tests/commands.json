@@ -388,5 +388,22 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "winner-failure": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartCachedTCPWinner",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

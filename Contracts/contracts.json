@@ -18,7 +18,7 @@
       "component/smart",
       "constant/metadata.go"
     ],
-    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02",
@@ -31,7 +31,7 @@
       "component/smart",
       "common/callback"
     ],
-    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。",
+    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。 TCP winner 快取失效與節點失敗記帳分開：caller／核心／adapter 建連逾時可失效對應 winner，仍不計節點失敗。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "source_status": "adopted"

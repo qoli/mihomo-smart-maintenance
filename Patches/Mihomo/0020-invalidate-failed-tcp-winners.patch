@@ -1,0 +1,62 @@
+Origin-Task: 01a23cb4-45f3-7a21-afc3-2d4922534fdf
+Contracts: SC-01 SC-02 SC-03
+Rebased-On: https://github.com/vernesong/mihomo/commit/d7c67333617e162f698a1339bb0b7fc9aa7547d6
+Subject: [PATCH] Invalidate failed TCP winners independently of node accounting
+
+A CONNECT timeout must release the cached winner for the next request without
+counting caller or attempt deadlines as node failures. Keep explicit cancellation,
+request policy, per-target/protocol scope and conditional cache identity semantics.
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index cc7a30d4531113d60e2cf344c56292318135bff7..130adb259da61362da1dbc97b408472e13b6636d 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -245,13 +245,18 @@ func (s *Smart) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 		return nil, err
+ 	}
+ 	proxies, batches := s.preferredDialOrder(ctx, metadata, selection)
++	if err := ctx.Err(); err != nil {
++		// No dial was attempted, so this request cannot invalidate a winner.
++		s.finishDialSelection(ctx, selection, "", err)
++		return nil, err
++	}
+ 	p, conn, elapsed, err := s.raceDialContext(ctx, proxies, metadata, time.Now(), batches, s.singleDialContext)
+ 	if err != nil {
++		if selection.cached != nil && shouldInvalidateSmartDialWinner(ctx, err) {
++			target, asn := smartWinnerCacheScope(metadata, selection.asnNumber)
++			s.store.DeleteUnwrapResult(s.Name(), s.configName, target, asn, selection.cached)
++		}
+ 		if shouldRecordSmartDialFailure(ctx, err) {
+-			if selection.cached != nil {
+-				target, asn := smartWinnerCacheScope(metadata, selection.asnNumber)
+-				s.store.DeleteUnwrapResult(s.Name(), s.configName, target, asn, selection.cached)
+-			}
+ 			s.groupDialFailed(proxies, err)
+ 		}
+ 		s.finishDialSelection(ctx, selection, "", err)
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index c8092a2bcde134456c5c584f6cf11129cd38283d..6e08cea0746d3acde4946a0f4015d6dc6766af48 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -55,6 +55,21 @@ func shouldRecordSmartDialFailure(ctx context.Context, err error) bool {
+ 	return smartDialOutcome(ctx, err) == "failed"
+ }
+ 
++// A timed-out dial no longer justifies reusing its cached winner, even when
++// the deadline is not evidence of a node-wide failure. Explicit cancellation,
++// race losers and request-policy errors keep their existing cache semantics.
++func shouldInvalidateSmartDialWinner(ctx context.Context, err error) bool {
++	if err == nil {
++		return false
++	}
++	switch smartDialOutcome(ctx, err) {
++	case "failed", "request-deadline", "attempt-deadline":
++		return true
++	default:
++		return false
++	}
++}
++
+ func smartStatusProbeAccepted(status uint16, ok bool) bool {
+ 	if ok {
+ 		return true
