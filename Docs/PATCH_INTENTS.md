@@ -78,6 +78,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A25 0025-prefer-prior-url-success-in-first-recovery-cohort.patch](../Patches/Mihomo/0025-prefer-prior-url-success-in-first-recovery-cohort.patch) | [T17](PATCH_INTENT_SOURCES.md#t17) | SC-02, SC-03 | [維護意圖](#a25) |
 | [A27 0027-preview-smart-recovery-without-consuming-ordinary-turn.patch](../Patches/Mihomo/0027-preview-smart-recovery-without-consuming-ordinary-turn.patch) | [T19](PATCH_INTENT_SOURCES.md#t19) | SC-02, SC-03 | [維護意圖](#a27) |
 | [A28 0028-stage-smart-recovery-preview-by-url-history.patch](../Patches/Mihomo/0028-stage-smart-recovery-preview-by-url-history.patch) | [T20](PATCH_INTENT_SOURCES.md#t20) | SC-02, SC-03 | [維護意圖](#a28) |
+| [A29 0029-reselect-degraded-allowlisted-downloads.patch](../Patches/Mihomo/0029-reselect-degraded-allowlisted-downloads.patch) | [T21](PATCH_INTENT_SOURCES.md#t21) | SC-01, SC-02, SC-04, SC-05 | [傳輸下降與白名單重連](#a29) |
 
 ## 歷史責任的設計邊界
 
@@ -478,3 +479,15 @@ HTTP proxy 對 CONNECT 回 5xx，能確認當次代理有回應，目標可達�
 ### A28 減少成功試探批的健康 CONNECT
 
 0027 固定組有六次提前交付。每次交付出口都是該批唯一有同 URL 正延遲歷史的出口。混合批先派有此歷史的成員，前組耗盡或計時到期後，剩餘成員可獨立測量及交付。只有真實業務連線獲接納才能因成功取消其餘試探。保留原有游標與普通時機。
+
+<a id="a29"></a>
+
+### A29 依傳輸下降重連白名單內的下載
+
+T21 要加速否定帶寬不佳的 winner，又要求白名單外既有 TCP 不受快取取消影響。0029 延伸 A13 的分類 hook：傳輸窗口先獨立判斷持續下行的相對下降，A13 主機範圍再決定是否允許主動關閉。保留 YouTube，Twitch 僅納入實際觀測的 hls.ttvnw.net 影片 TCP；playlist、API、聊天室與 Twitch UDP 維持原路徑。
+
+確認劣化後沿用 A10 的目標／協定冷卻、winner 取消及特定 tracker 關閉；新 winner 本身不是關閉其他串流的理由。使用者接受晚到劣化取消較新 winner 的快取成本，不採用條件刪除原型。一般目標仍跟隨上游 key，白名單外已建立連線必須能繼續交換 payload。
+
+downloadDegradations 帶上 target，舊 videoDegradations 保留 YouTube 消費 view，避免 Twitch 證據被舊消費者當成 YouTube 故障。第一段就固定慢、播放器暫停、來源碼率與出口容量之間，仍不能只憑被動 byte counter 判定；本 Patch 不承諾最佳出口或自動恢復所有播放器狀態。
+
+直接上游在相同傳輸下降、白名單、手選、協定與旁路串流條件下提供等價行為，並通過獨立的 download-reconnect、影片／UDP 與 producer-consumer 契約時，可退役差異。

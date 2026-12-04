@@ -30,6 +30,12 @@ func TestSmartConsumerWireContract(t *testing.T) {
 			t.Fatal("video evidence was not recorded")
 		}
 	}
+	s.providerProxies = append(s.providerProxies, smartVideoTestProxy{name: "twitch", udp: true})
+	twitchMetadata := &C.Metadata{NetWork: C.TCP, Type: C.TUN, DstPort: 443, SmartTarget: "video", WildcardTarget: "*.hls.ttvnw.net"}
+	twitch := &smartMonitoredTraffic{proxyName: "twitch", metadata: twitchMetadata, videoCDN: true}
+	if !s.recordActiveDegradationEvidence(smartDegradationKey{node: "twitch", wildcard: "*.hls.ttvnw.net", network: C.TCP}, twitch, "sustained-rate-drop", now.Add(-time.Minute)) {
+		t.Fatal("Twitch evidence was not recorded")
+	}
 	s.providerProxies = append(s.providerProxies, smartVideoTestProxy{name: "UDP-only", udp: true})
 	s.denyUnansweredUDP(&smartMonitoredTraffic{proxyName: "UDP-only", wildcardTarget: "*.example.com", target: "ordinary", metadata: &C.Metadata{NetWork: C.UDP}}, smartMonitorSignal{reason: "no-response-after-write", uploadBytes: 128, duration: 5 * time.Second}, now)
 	data, err := s.MarshalJSON()
@@ -43,7 +49,8 @@ func TestSmartConsumerWireContract(t *testing.T) {
 			ObservedAt    time.Time `json:"observed_at"`
 			Until         time.Time `json:"until"`
 		} `json:"videoDegradations"`
-		UDP []struct{ Node string } `json:"udpNoResponses"`
+		UDP       []struct{ Node string }                  `json:"udpNoResponses"`
+		Downloads []struct{ Target, Node, Network string } `json:"downloadDegradations"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		t.Fatal(err)
@@ -51,8 +58,20 @@ func TestSmartConsumerWireContract(t *testing.T) {
 	if wire.Type != "Smart" || len(wire.Video) != 3 || len(wire.UDP) != 1 || wire.UDP[0].Node != "UDP-only" {
 		t.Fatalf("wire contract = %s", data)
 	}
+	if len(wire.Downloads) != 4 {
+		t.Fatalf("scoped download evidence = %s", data)
+	}
+	foundTwitch := false
+	for _, e := range wire.Downloads {
+		if e.Node == "twitch" && e.Target == "*.hls.ttvnw.net" && e.Network == "tcp" {
+			foundTwitch = true
+		}
+	}
+	if !foundTwitch {
+		t.Fatalf("Twitch target missing from scoped evidence: %s", data)
+	}
 	for _, e := range wire.Video {
-		if e.Node == "UDP-only" || (e.Network != "tcp" && e.Network != "udp") || e.ObservedAt.IsZero() || !e.Until.After(e.ObservedAt) {
+		if e.Node == "UDP-only" || e.Node == "twitch" || (e.Network != "tcp" && e.Network != "udp") || e.ObservedAt.IsZero() || !e.Until.After(e.ObservedAt) {
 			t.Fatalf("invalid video event: %+v", e)
 		}
 	}

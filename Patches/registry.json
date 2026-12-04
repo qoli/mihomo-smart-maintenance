@@ -546,5 +546,35 @@
     ],
     "test_suite": "recovery-waves",
     "evidence_directory": ".runtime/smart-recovery-0028-001"
+  },
+  "0029-reselect-degraded-allowlisted-downloads.patch": {
+    "origin_task": "01a23f8b-df5a-7881-a237-d7e628ee51f2",
+    "purpose": "以傳輸行為偵測持續下載的相對吞吐下降，僅對 0013 白名單內的 YouTube 與 Twitch 影片 TCP 取消 winner、冷卻該出口並促使重連；保留白名單外既有連線。",
+    "contracts": [
+      "SC-01",
+      "SC-02",
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "直接上游以等價傳輸判定、主動重連白名單、目標／協定冷卻及資料面連續性通過 download-reconnect 與既有影片／UDP／消費介面契約。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/outboundgroup",
+      "tunnel/statistic",
+      "component/smart"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a29",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t21"
+    ],
+    "depends_on": [
+      "0013-preserve-video-winner-scope.patch",
+      "0010-monitor-and-cool-scoped-exits.patch"
+    ],
+    "integration_notes": "相對判定不讀 MIME 或播放器碼率；冷啟動固定慢速仍無法由相對下降判定。YouTube 舊 evidence view 保留，downloadDegradations 另帶目標範圍。使用者接受晚到劣化清除新 winner 的快取成本；不採用條件刪除原型。",
+    "accepted_limit": "此需求不承諾自動播放器恢復、最佳帶寬或所有候選皆受限時仍有替代出口。既有影片絕對門檻與五分鐘目標／協定冷卻保留。",
+    "evidence_directory": ".runtime/twitch-transfer-001",
+    "test_suite": "download-reconnect"
   }
 }

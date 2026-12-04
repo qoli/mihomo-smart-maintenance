@@ -21,3 +21,4 @@
 0025-prefer-prior-url-success-in-first-recovery-cohort.patch
 0027-preview-smart-recovery-without-consuming-ordinary-turn.patch
 0028-stage-smart-recovery-preview-by-url-history.patch
+0029-reselect-degraded-allowlisted-downloads.patch

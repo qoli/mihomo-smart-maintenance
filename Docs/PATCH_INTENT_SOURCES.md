@@ -488,3 +488,18 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
 2026-12-04（Asia/Shanghai），使用者同意依據 0027 配對結果實作下一候選，以 iStoreOS VM 核對恢復延遲、晚恢復出口在普通批的交付及健康流量。設計及事前判準保存於 `.runtime/smart-recovery-0028-objective/objective.md`。基線維護提交為 `54d44806df94626409e82a9fb9190e443b22469d`。
 
 2026-12-04 08:35（Asia/Shanghai），使用者依 iStoreOS 配對結果採用 0028 為正式 Patch。固定 20 案兩版均全部送達，健康 CONNECT 由 440 降至 386，業務 CONNECT 各 72 次。十二組晚恢復配對均在原普通批交付。逐案紀錄見 `.runtime/smart-recovery-0028-001/report.md`。[使用者採用決定](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T07-08-32-01a23cb4-45f3-7a21-afc3-2d4922534fdf_01a23e2a-a7b2-7b33-9104-0414665ad21f.jsonl:1172)
+
+<a id="t21"></a>
+
+### T21：以傳輸行為與重連白名單加速淘汰低帶寬 winner
+
+Thread：`01a23f8b-df5a-7881-a237-d7e628ee51f2`。來源標題「我認為 Twitch 流量很有 mihomo 核心的優化價值。你先做當前流量的分析。」；cwd 為 localClash，維護 owner 為本 repo。原始 rollout：
+`/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-34-21-01a23f8b-df5a-7881-a237-d7e628ee51f2.jsonl`。
+
+- **使用者明示：** 2026-12-04 13:46:57（Asia/Shanghai）指出 Twitch 的目的是「加速否定 winner 以取得更好的出口帶寬」，並質疑依賴域名分類；[原文第 234 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-34-21-01a23f8b-df5a-7881-a237-d7e628ee51f2.jsonl:234)。
+- **接受的組合：** 13:51:11 認同傳輸行為識別，同時參考 0013 的白名單，白名單內促使 TCP 重連；[原文第 280 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-34-21-01a23f8b-df5a-7881-a237-d7e628ee51f2.jsonl:280)。白名單只授權主動重連，傳輸劣化仍是觸發條件；目前透明 TLS 無法取得 MIME，實作不引入解密代理。
+- **後續取捨優先：** 14:17:59 接受舊 A 劣化可能清除新 B winner 的快取成本，條件是取消 winner 不會讓白名單外既有連線重連；[原文第 703 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-34-21-01a23f8b-df5a-7881-a237-d7e628ee51f2.jsonl:703)。原先條件刪除原型不採用；較新的 winner 快取被取消，並不等於其已建立 TCP 被關閉。
+- **首次實作授權：** 14:24:13 明確要求「好，同意，開始建立 Patch」；[原文第 751 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-34-21-01a23f8b-df5a-7881-a237-d7e628ee51f2.jsonl:751)。首次範圍為建立及驗證來源，後續提交與發布授權見下段。
+- **觀測與限制：** Arc 的同一 Twitch 1080p60 影片 TCP 在單次關閉前約 0.25 Mbps，重試後換出口短暫約 8.35 Mbps，稍後再降；播放器未單靠關閉 TCP 恢復，UI 暫停／續播後仍卡頓。這是舊核心的對照，不能算候選自動恢復驗收。原始證據在 localClash 的 `.runtime/observations/twitch-arc-winner-20261204/`；本輪來源與契約證據在 `.runtime/twitch-transfer-001/`。
+- **實作選擇：** 下行主導且連續收資料的窗口建立本連線參考速率；連續兩個窗口降至參考的 75% 以下才發訊號，窗口沿用既有觀測時間。暫停／無資料／上傳主導重置參考，冷啟動平坦慢速不由相對下滑推知所需碼率。比例、窗口法及目標白名單是本次實作，不宣稱使用者逐項指定；白名單外只觀測，固定出口保留，YouTube 舊絕對門檻與 UDP 契約保持。
+- **後續授權：** 14:50:47 使用者要求 Git commit 與 push 後，安排 GPT-6.1 Terra High 呼叫 CI 發布新版本；[原文第 1148 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-34-21-01a23f8b-df5a-7881-a237-d7e628ee51f2.jsonl:1148)。依本倉庫 Release pinned Smart 的手動工作、不可變維護 commit tag 與 Alpha prerelease 流程執行；發布結果由確切 Actions run／Release 擁有，不包含正式 router 安裝或切換。

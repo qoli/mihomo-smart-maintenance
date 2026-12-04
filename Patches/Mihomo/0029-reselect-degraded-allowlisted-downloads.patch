@@ -1,0 +1,380 @@
+Subject: Reselect degraded allowlisted TCP downloads
+Intent: Docs/PATCH_INTENTS.md#a29
+Decision: Docs/PATCH_INTENT_SOURCES.md#t21
+Contracts: SC-01 SC-02 SC-04 SC-05
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -686,24 +686,26 @@
+ 		fmt.Fprintf(&policyPriorityBuf, "%s:%.2f", rule.pattern, rule.factor)
+ 	}
+ 
++	downloads := s.downloadDegradations(time.Now(), proxies)
+ 	return json.Marshal(map[string]any{
+-		"type":              s.Type().String(),
+-		"now":               s.Now(),
+-		"all":               all,
+-		"testUrl":           s.testUrl,
+-		"expectedStatus":    s.expectedStatus,
+-		"fixed":             s.selected.Load(),
+-		"hidden":            s.Hidden(),
+-		"icon":              s.Icon(),
+-		"emptyFallback":     s.EmptyFallback().Name(),
+-		"policy-priority":   policyPriorityBuf.String(),
+-		"useLightGBM":       s.useLightGBM,
+-		"collectData":       s.collectData,
+-		"sampleRate":        s.sampleRate,
+-		"preferASN":         s.preferASN,
+-		"tolerance":         s.tolerance,
+-		"videoDegradations": s.videoDegradations(time.Now(), proxies),
+-		"udpNoResponses":    s.udpNoResponses(time.Now(), proxies),
++		"type":                 s.Type().String(),
++		"now":                  s.Now(),
++		"all":                  all,
++		"testUrl":              s.testUrl,
++		"expectedStatus":       s.expectedStatus,
++		"fixed":                s.selected.Load(),
++		"hidden":               s.Hidden(),
++		"icon":                 s.Icon(),
++		"emptyFallback":        s.EmptyFallback().Name(),
++		"policy-priority":      policyPriorityBuf.String(),
++		"useLightGBM":          s.useLightGBM,
++		"collectData":          s.collectData,
++		"sampleRate":           s.sampleRate,
++		"preferASN":            s.preferASN,
++		"tolerance":            s.tolerance,
++		"videoDegradations":    smartLegacyVideoDegradations(downloads),
++		"downloadDegradations": downloads,
++		"udpNoResponses":       s.udpNoResponses(time.Now(), proxies),
+ 	})
+ }
+ 
+diff --git a/adapter/outboundgroup/smart_active_monitor.go b/adapter/outboundgroup/smart_active_monitor.go
+--- a/adapter/outboundgroup/smart_active_monitor.go
++++ b/adapter/outboundgroup/smart_active_monitor.go
+@@ -43,6 +43,8 @@
+ 	duration      time.Duration
+ 	uploadBytes   int64
+ 	downloadBytes int64
++	referenceRate float64
++	downloadRate  float64
+ }
+ 
+ type smartMonitoredConn struct {
+@@ -51,13 +53,14 @@
+ }
+ 
+ type smartMonitoredTraffic struct {
+-	smart          *Smart
+-	proxyName      string
+-	target         string
+-	wildcardTarget string
+-	metadata       *C.Metadata
+-	tracker        statistic.Tracker
+-	videoCDN       bool
++	smart           *Smart
++	proxyName       string
++	target          string
++	wildcardTarget  string
++	metadata        *C.Metadata
++	tracker         statistic.Tracker
++	videoCDN        bool
++	downloadQuality smartDownloadQuality
+ 
+ 	mu                    sync.Mutex
+ 	closed                bool
+@@ -128,7 +131,7 @@
+ 		target:         metadata.SmartTarget,
+ 		wildcardTarget: metadata.WildcardTarget,
+ 		metadata:       metadata,
+-		videoCDN:       metadata.WildcardTarget == smartVideoWildcard,
++		videoCDN:       metadata.DstPort == 443 && metadata.Type != C.INNER && smartVideoTarget(metadata.WildcardTarget, metadata.NetWork),
+ 	}
+ 	s.activeMonitor.mu.Lock()
+ 	if s.activeMonitor.connections == nil {
+@@ -179,6 +182,9 @@
+ 	downloadDelta := downloadTotal - c.downloadTotal
+ 	c.uploadTotal = uploadTotal
+ 	c.downloadTotal = downloadTotal
++	if c.metadata == nil || c.metadata.NetWork == C.TCP {
++		c.downloadQuality.observe(uploadDelta, downloadDelta, now)
++	}
+ 	if c.metadata != nil && c.metadata.NetWork == C.UDP {
+ 		// A UDP association with no response is different from an established
+ 		// flow that is idle between datagrams. Keep the existing flow alive;
+@@ -243,6 +249,13 @@
+ 		}
+ 		if !c.videoCDN {
+ 			return smartMonitorSignal{}, false
++		}
++	}
++	if c.metadata == nil || c.metadata.NetWork == C.TCP {
++		if signal, ok := c.downloadQuality.takeSignal(); ok && c.uploadTotal >= smartMonitorMinUploadBytes {
++			c.observation++
++			signal.observation = c.observation
++			return signal, true
+ 		}
+ 	}
+ 	if c.signaled {
+@@ -330,7 +343,7 @@
+ 	if conn.videoCDN && s.selected.Load() != "" {
+ 		return
+ 	}
+-	if signal.reason != "sustained-low-throughput" {
++	if !smartThroughputSignal(signal.reason) {
+ 		log.Warnln("[SmartMonitor] Observed unanswered active connection without automatic action: group=[%s] node=[%s] wildcard=[%s] duration=[%s] upload=[%d] observation=[%d]",
+ 			s.Name(), conn.proxyName, conn.wildcardTarget, signal.duration, signal.uploadBytes, signal.observation)
+ 		return
+@@ -341,6 +354,8 @@
+ 			s.Name(), conn.proxyName, conn.wildcardTarget, signal.duration, signal.uploadBytes, signal.downloadBytes, signal.observation)
+ 		return
+ 	}
++	log.Debugln("[SmartMonitor] Throughput evidence: group=[%s] node=[%s] wildcard=[%s] reason=[%s] reference-bytes-per-second=[%.0f] observed-bytes-per-second=[%.0f]",
++		s.Name(), conn.proxyName, conn.wildcardTarget, signal.reason, signal.referenceRate, signal.downloadRate)
+ 	key := smartDegradationKey{node: conn.proxyName, wildcard: conn.wildcardTarget, network: conn.metadata.NetWork}
+ 	confirmed := s.recordActiveDegradationEvidence(key, conn, signal.reason, now)
+ 	if !confirmed {
+@@ -367,7 +382,7 @@
+ }
+ 
+ func (s *Smart) recordActiveDegradationEvidence(key smartDegradationKey, conn *smartMonitoredTraffic, reason string, now time.Time) bool {
+-	if !conn.videoCDN || reason != "sustained-low-throughput" {
++	if !conn.videoCDN || !smartThroughputSignal(reason) {
+ 		return false
+ 	}
+ 	s.activeMonitor.mu.Lock()
+@@ -398,6 +413,7 @@
+ }
+ 
+ type smartVideoDegradation struct {
++	Target     string    `json:"target,omitempty"`
+ 	Node       string    `json:"node"`
+ 	Network    string    `json:"network"`
+ 	ObservedAt time.Time `json:"observed_at"`
+@@ -406,7 +422,22 @@
+ 
+ // Retain the latest confirmation while the node belongs to this group, so a
+ // scheduler slower than the cooldown can still see it on its next poll.
++// videoDegradations retains the legacy YouTube-only consumer view.
+ func (s *Smart) videoDegradations(now time.Time, proxies []C.Proxy) []smartVideoDegradation {
++	return smartLegacyVideoDegradations(s.downloadDegradations(now, proxies))
++}
++
++func smartLegacyVideoDegradations(events []smartVideoDegradation) []smartVideoDegradation {
++	video := make([]smartVideoDegradation, 0)
++	for _, event := range events {
++		if event.Target == smartVideoWildcard {
++			video = append(video, event)
++		}
++	}
++	return video
++}
++
++func (s *Smart) downloadDegradations(now time.Time, proxies []C.Proxy) []smartVideoDegradation {
+ 	entries := make([]smartVideoDegradation, 0)
+ 	s.activeMonitor.mu.Lock()
+ 	defer s.activeMonitor.mu.Unlock()
+@@ -418,14 +449,14 @@
+ 		members[proxy.Name()] = true
+ 	}
+ 	for key, evidence := range s.activeMonitor.evidence {
+-		if key.wildcard != smartVideoWildcard || evidence.confirmedUntil.IsZero() {
++		if !smartVideoTarget(key.wildcard, key.network) || evidence.confirmedUntil.IsZero() {
+ 			continue
+ 		}
+ 		if !members[key.node] && !now.Before(evidence.confirmedUntil) {
+ 			delete(s.activeMonitor.evidence, key)
+ 			continue
+ 		}
+-		entries = append(entries, smartVideoDegradation{Node: key.node, Network: key.network.String(), ObservedAt: evidence.observedAt, Until: evidence.confirmedUntil})
++		entries = append(entries, smartVideoDegradation{Target: key.wildcard, Node: key.node, Network: key.network.String(), ObservedAt: evidence.observedAt, Until: evidence.confirmedUntil})
+ 	}
+ 	return entries
+ }
+@@ -457,5 +488,5 @@
+ }
+ 
+ func (s smartMonitorSignal) String() string {
+-	return fmt.Sprintf("%s duration=%s upload=%d download=%d observation=%d", s.reason, s.duration, s.uploadBytes, s.downloadBytes, s.observation)
+-}
++	return fmt.Sprintf("%s duration=%s upload=%d download=%d observation=%d reference-bytes-per-second=%.0f observed-bytes-per-second=%.0f", s.reason, s.duration, s.uploadBytes, s.downloadBytes, s.observation, s.referenceRate, s.downloadRate)
++}
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -12,27 +12,39 @@
+ )
+ 
+ const smartVideoWildcard = "*.googlevideo.com"
++const smartTwitchVideoWildcard = "*.hls.ttvnw.net"
++
++func smartVideoTarget(target string, network C.NetWork) bool {
++	return target == smartVideoWildcard || (network == C.TCP && target == smartTwitchVideoWildcard)
++}
+ 
+ func smartOrdinaryTLS(metadata *C.Metadata) bool {
+ 	return metadata.NetWork == C.TCP && metadata.DstPort == 443 && metadata.Type != C.INNER &&
+-		metadata.WildcardTarget != smartVideoWildcard
+-}
+-
+-func smartVideoCDN(host string) bool {
++		!smartVideoTarget(metadata.WildcardTarget, metadata.NetWork)
++}
++
++func smartVideoScope(host string, network C.NetWork) string {
+ 	host = strings.ToLower(strings.TrimSuffix(host, "."))
+-	return host == "googlevideo.com" || strings.HasSuffix(host, ".googlevideo.com")
++	switch {
++	case host == "googlevideo.com" || strings.HasSuffix(host, ".googlevideo.com"):
++		return smartVideoWildcard
++	case network == C.TCP && (host == "hls.ttvnw.net" || strings.HasSuffix(host, ".hls.ttvnw.net")):
++		return smartTwitchVideoWildcard
++	default:
++		return ""
++	}
+ }
+ 
+ func smartWinnerCacheScope(metadata *C.Metadata, asnNumber string) (string, string) {
+-	if metadata.WildcardTarget == smartVideoWildcard {
+-		return smart.FormatDBKey(metadata.SmartTarget, smartVideoWildcard, metadata.NetWork.String()), ""
++	if smartVideoTarget(metadata.WildcardTarget, metadata.NetWork) {
++		return smart.FormatDBKey(metadata.SmartTarget, metadata.WildcardTarget, metadata.NetWork.String()), ""
+ 	}
+ 	return smart.NetScopedTarget(metadata.SmartTarget, metadata.NetWork == C.UDP), ""
+ }
+ 
+ func (s *Smart) storeDialWinner(metadata *C.Metadata, asnNumber string, proxy C.Proxy, higher map[string]struct{}) {
+ 	target, asn := smartWinnerCacheScope(metadata, asnNumber)
+-	if metadata.NetWork == C.UDP || metadata.WildcardTarget == smartVideoWildcard {
++	if metadata.NetWork == C.UDP || smartVideoTarget(metadata.WildcardTarget, metadata.NetWork) {
+ 		s.activeMonitor.mu.Lock()
+ 		defer s.activeMonitor.mu.Unlock()
+ 		key := smartDegradationKey{node: proxy.Name(), wildcard: metadata.WildcardTarget, network: metadata.NetWork}
+@@ -106,7 +118,7 @@
+ 		return smartDialSelection{}, fmt.Errorf("smart selection winner %q does not support UDP for %s", winner, metadata.SmartTarget)
+ 	}
+ 
+-	if (metadata.NetWork == C.UDP || metadata.WildcardTarget == smartVideoWildcard) &&
++	if (metadata.NetWork == C.UDP || smartVideoTarget(metadata.WildcardTarget, metadata.NetWork)) &&
+ 		s.activeNodeCoolingDown(winner, metadata.WildcardTarget, metadata.NetWork, time.Now()) {
+ 		if metadata.NetWork == C.UDP {
+ 			return smartDialSelection{}, &smartUDPCoolingDownError{node: winner, wildcard: metadata.WildcardTarget}
+@@ -210,7 +222,7 @@
+ }
+ 
+ func (e smartProxyEligibility) cooling(name string) bool {
+-	return (e.metadata.NetWork == C.UDP || e.metadata.WildcardTarget == smartVideoWildcard) &&
++	return (e.metadata.NetWork == C.UDP || smartVideoTarget(e.metadata.WildcardTarget, e.metadata.NetWork)) &&
+ 		e.smart.activeNodeCoolingDown(name, e.metadata.WildcardTarget, e.metadata.NetWork, e.now)
+ }
+ 
+@@ -247,8 +259,8 @@
+ 		dstIP = metadata.DstIP.String()
+ 	}
+ 	wildcardTarget := smart.GetEffectiveTarget(metadata.Host, dstIP)
+-	if metadata.DstPort == 443 && metadata.Type != C.INNER && smartVideoCDN(metadata.RuleHost()) {
+-		wildcardTarget = smartVideoWildcard
++	if scope := smartVideoScope(metadata.RuleHost(), metadata.NetWork); metadata.DstPort == 443 && metadata.Type != C.INNER && scope != "" {
++		wildcardTarget = scope
+ 	}
+ 	metadata.WildcardTarget = wildcardTarget
+ 	if metadata.SmartTarget == "" {
+diff --git a/adapter/outboundgroup/smart_download_quality.go b/adapter/outboundgroup/smart_download_quality.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_download_quality.go
+@@ -0,0 +1,93 @@
++package outboundgroup
++
++import "time"
++
++// A busy download is inferred from byte deltas, without naming its application.
++// Windows with no incoming data reset the reference: player pauses, HLS gaps,
++// and a new rendition must not inherit an earlier transfer's demand.
++type smartDownloadQuality struct {
++	lastSample     time.Time
++	windowStart    time.Time
++	windowUpload   int64
++	windowDownload int64
++	referenceRate  float64
++	slowSince      time.Time
++	slowUpload     int64
++	slowDownload   int64
++	slowWindows    int
++	signaled       bool
++	pending        *smartMonitorSignal
++}
++
++// A quarter of the measured busy-window rate is the hysteresis margin. It is
++// relative to this connection, not an assumed video bitrate or link capacity.
++const smartDownloadRetainedRate = 0.75
++
++func (q *smartDownloadQuality) observe(upload, download int64, now time.Time) {
++	previous := q.lastSample
++	q.lastSample = now
++	if previous.IsZero() {
++		return
++	}
++	if download <= 0 {
++		*q = smartDownloadQuality{lastSample: now}
++		return
++	}
++	if q.windowStart.IsZero() {
++		q.windowStart = previous
++	}
++	q.windowUpload += upload
++	q.windowDownload += download
++	duration := now.Sub(q.windowStart)
++	if duration < smartMonitorSlowResponseAfter {
++		return
++	}
++	if q.windowDownload < smartMonitorMinDownloadBytes || q.windowDownload <= q.windowUpload {
++		*q = smartDownloadQuality{lastSample: now}
++		return
++	}
++	rate := float64(q.windowDownload) / duration.Seconds()
++	if q.referenceRate == 0 || rate >= q.referenceRate*smartDownloadRetainedRate {
++		if rate > q.referenceRate {
++			q.referenceRate = rate
++		}
++		q.slowSince = time.Time{}
++		q.slowUpload, q.slowDownload = 0, 0
++		q.slowWindows = 0
++		q.signaled = false
++	} else {
++		if q.slowSince.IsZero() {
++			q.slowSince = q.windowStart
++		}
++		q.slowUpload += q.windowUpload
++		q.slowDownload += q.windowDownload
++		q.slowWindows++
++		slowDuration := now.Sub(q.slowSince)
++		// Two complete observation windows distinguish a sustained drop from
++		// one slow chunk. The monitor's existing duration owns both windows.
++		if !q.signaled && q.slowWindows >= 2 {
++			q.signaled = true
++			q.pending = &smartMonitorSignal{
++				reason: "sustained-rate-drop", duration: slowDuration,
++				uploadBytes: q.slowUpload, downloadBytes: q.slowDownload,
++				referenceRate: q.referenceRate,
++				downloadRate:  float64(q.slowDownload) / slowDuration.Seconds(),
++			}
++		}
++	}
++	q.windowStart = now
++	q.windowUpload, q.windowDownload = 0, 0
++}
++
++func (q *smartDownloadQuality) takeSignal() (smartMonitorSignal, bool) {
++	if q.pending == nil {
++		return smartMonitorSignal{}, false
++	}
++	signal := *q.pending
++	q.pending = nil
++	return signal, true
++}
++
++func smartThroughputSignal(reason string) bool {
++	return reason == "sustained-low-throughput" || reason == "sustained-rate-drop"
++}

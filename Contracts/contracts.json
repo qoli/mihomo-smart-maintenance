@@ -6,7 +6,7 @@
       "tunnel/statistic",
       "common/callback"
     ],
-    "known_limit": "本機實際 HTTP CONNECT、tracker 與逐塊 echo 驗證換 winner、key、品質及倍率回升時保留串流；正式 router／真實長時間串流仍待產品驗收。UDP 成功路徑用受控 association，未等同 UDP 封包外部驗收。",
+    "known_limit": "本機實際 HTTP CONNECT、tracker 與逐塊 echo 驗證換 winner、key、品質及倍率回升時保留串流；正式 router／真實長時間串流仍待產品驗收。UDP 成功路徑用受控 association，未等同 UDP 封包外部驗收。 0029 以真實 HTTP CONNECT 與逐塊 payload 驗證影片劣化時只關閉受測白名單 TCP，白名單外 80／443／8443 連線在 winner 取消與重選後仍傳輸；不是正式 router 自動恢復播放驗收。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "source_status": "adopted"
@@ -18,7 +18,7 @@
       "component/smart",
       "constant/metadata.go"
     ],
-    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。 同批試探可按同 URL 成功歷史分組；前組業務撥號懸掛時後組可獨立交付。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。 同批試探可按同 URL 成功歷史分組；前組業務撥號懸掛時後組可獨立交付。 0029 將 Twitch 影片 TCP 與 YouTube winner／冷卻範圍分開；使用者接受晚到影片劣化取消較新 winner 的快取成本，既有白名單外連線必須保留。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02",
@@ -38,7 +38,7 @@
     "source_status": "adopted"
   },
   "SC-04": {
-    "behavior": "一般 TLS 保留、影片劣化與 UDP 專屬否決",
+    "behavior": "一般 TLS 保留、白名單下載劣化重連與 UDP 專屬否決",
     "watch_paths": [
       "adapter/outboundgroup",
       "component/smart",
@@ -46,7 +46,7 @@
       "common/net",
       "common/callback"
     ],
-    "known_limit": "原門檻與冷卻沿用；測試以真實 UDP 封包及推進採樣時鐘驗證，非牆鐘長時間播放。已交付 association 可收遲來回包；UDP 否決不刪TCP winner／host-failure。冷卻只在此 Smart 實例記憶體中。",
+    "known_limit": "既有影片絕對門檻與冷卻保留。0029 另以本連線連續下載窗口作基準，連續兩個窗口低於基準 75% 才確認相對下滑；窗口沿用既有 2.5 秒觀測期，暫停／無下行／上傳主導重置基準。Twitch 僅納入 hls.ttvnw.net 影片 TCP 443，未把 playlist／API／聊天室納入。固定出口保留。冷啟動持續慢於需求、但未呈相對下滑時，不能據此推知播放器碼率或鏈路容量。測試採真實 TCP／UDP 封包及推進採樣時鐘，不是牆鐘長時間播放。既有 UDP association 可收遲來回包；UDP 否決不刪 TCP winner／host-failure。冷卻只在本 Smart 實例記憶體中。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "source_status": "adopted"
@@ -59,7 +59,7 @@
       "common/callback",
       "common/net"
     ],
-    "known_limit": "first-write 仍只在 NeedHandshake 時觀測；缺少時保持 unobserved。實際 callbacks、trace／tracker 關聯及原生 TCP relay 已有斷言，未窮盡所有傳輸協定解包路徑。",
+    "known_limit": "first-write 仍只在 NeedHandshake 時觀測；缺少時保持 unobserved。實際 callbacks、trace／tracker 關聯及原生 TCP relay 已有斷言，未窮盡所有傳輸協定解包路徑。 0029 的相對下降訊號含基準／觀測 bytes-per-second；downloadDegradations 按 target 與 network 提供證據，videoDegradations 保留舊 YouTube view。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "upstream_reuse": [
