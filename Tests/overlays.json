@@ -132,5 +132,9 @@
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_download_reconnect_test.go",
     "destination": "adapter/outboundgroup/smart_download_reconnect_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_udp_observation_test.go",
+    "destination": "adapter/outboundgroup/smart_udp_observation_test.go"
   }
 ]

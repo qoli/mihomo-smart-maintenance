@@ -52,14 +52,14 @@
     "source_status": "adopted"
   },
   "SC-05": {
-    "behavior": "建連、首次寫讀、關閉與冷卻具有可關聯診斷",
+    "behavior": "建連、首次寫讀、關閉與冷卻具有可關聯診斷；UDP 提供版本化原始時間與 flow_id 的生命週期觀測。",
     "watch_paths": [
       "adapter/outboundgroup",
       "tunnel/statistic",
       "common/callback",
       "common/net"
     ],
-    "known_limit": "first-write 仍只在 NeedHandshake 時觀測；缺少時保持 unobserved。實際 callbacks、trace／tracker 關聯及原生 TCP relay 已有斷言，未窮盡所有傳輸協定解包路徑。 0029 的相對下降訊號含基準／觀測 bytes-per-second；downloadDegradations 按 target 與 network 提供證據，videoDegradations 保留舊 YouTube view。",
+    "known_limit": "first-write 仍只在 NeedHandshake 時觀測；缺少時保持 unobserved。實際 callbacks、trace／tracker 關聯及原生 TCP relay 已有斷言，未窮盡所有傳輸協定解包路徑。 0029 的相對下降訊號含基準／觀測 bytes-per-second；downloadDegradations 按 target 與 network 提供證據，videoDegradations 保留舊 YouTube view。 UDP schema 1 的 association_opened／first_write／first_reply／no_reply／association_closed 由 debug controller stream 提供；首次回包只證明收到 UDP 資料，no_reply 只表示原觀測門檻當下尚未回包。log stream 無序號可能丟事件，不保證全量分母；未取得的出口連線指紋由消費端保留未知。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "upstream_reuse": [

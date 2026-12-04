@@ -1,0 +1,253 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 8b7af21e46fdca705582406ec2a29babed88c8df..f405d48d91cf803b7bac2d34990dadf9b4835d73 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -606,6 +606,7 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ }
+ 
+ func (s *Smart) WrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadata *C.Metadata, connectTime int64) C.PacketConn {
++	observation := newSmartUDPObservation(s.Name(), proxy.Name(), metadata, nil)
+ 	s.exitWatch.EnsureLoaded(proxy.Name())
+ 	if region, asn := s.exitWatch.Label(metadata.WildcardTarget, proxy.Name()); region != "" || asn != "" {
+ 		metadata.ExitGeoIP = region
+@@ -624,7 +625,8 @@ func (s *Smart) WrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadat
+ 		udpLatency.Store(latency)
+ 	})
+ 
+-	pc = s.monitorActivePacketConnection(pc, proxy, metadata)
++	pc = &smartUDPObservationConn{PacketConn: pc, observation: observation, metadata: metadata}
++	pc = s.monitorActivePacketConnectionObserved(pc, proxy, metadata, observation)
+ 	return s.registerPacketClosureMetricsCallback(pc, proxy, metadata, connectTime, &udpLatency, &observedReadErr, &observedWriteErr)
+ }
+ 
+diff --git a/adapter/outboundgroup/smart_active_monitor.go b/adapter/outboundgroup/smart_active_monitor.go
+index 2f3e4b0bb8b919f1971523d42f57e27e0ad4e4f8..f017472252dc4cb8735d595f4ca0a332aa1d8b34 100644
+--- a/adapter/outboundgroup/smart_active_monitor.go
++++ b/adapter/outboundgroup/smart_active_monitor.go
+@@ -78,6 +78,7 @@ type smartMonitoredTraffic struct {
+ 	slowUpload            int64
+ 	slowDownload          int64
+ 	udpNoResponseSignaled bool
++	udpObservation        *smartUDPObservation
+ }
+ 
+ func (s *Smart) startActiveConnectionMonitor() {
+@@ -117,10 +118,15 @@ func (s *Smart) monitorActiveConnection(conn C.Conn, proxy C.Proxy, metadata *C.
+ }
+ 
+ func (s *Smart) monitorActivePacketConnection(conn C.PacketConn, proxy C.Proxy, metadata *C.Metadata) C.PacketConn {
++	return s.monitorActivePacketConnectionObserved(conn, proxy, metadata, nil)
++}
++
++func (s *Smart) monitorActivePacketConnectionObserved(conn C.PacketConn, proxy C.Proxy, metadata *C.Metadata, observation *smartUDPObservation) C.PacketConn {
+ 	if metadata == nil || metadata.NetWork != C.UDP || metadata.DstPort != 443 || metadata.Type == C.INNER || metadata.WildcardTarget == "" {
+ 		return conn
+ 	}
+ 	traffic := s.trackActiveTraffic(proxy, metadata)
++	traffic.udpObservation = observation
+ 	return callback.NewCloseCallbackPacketConn(conn, traffic.close)
+ }
+ 
+@@ -337,6 +343,7 @@ func (s *Smart) sampleActiveConnections(now time.Time) {
+ 
+ func (s *Smart) handleActiveDegradation(conn *smartMonitoredTraffic, signal smartMonitorSignal, now time.Time) {
+ 	if conn.metadata != nil && conn.metadata.NetWork == C.UDP && signal.reason == "no-response-after-write" {
++		conn.udpObservation.noReply(now, signal)
+ 		s.denyUnansweredUDP(conn, signal, now)
+ 		return
+ 	}
+diff --git a/adapter/outboundgroup/smart_udp_observation.go b/adapter/outboundgroup/smart_udp_observation.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..04cb1ee53b3988035890c175316cc1f8994adafe
+--- /dev/null
++++ b/adapter/outboundgroup/smart_udp_observation.go
+@@ -0,0 +1,189 @@
++package outboundgroup
++
++import (
++	"encoding/json"
++	"net"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	"github.com/metacubex/mihomo/common/utils"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++)
++
++// These are observations, not eligibility or winner decisions. In particular,
++// an accepted UDP write is not a response, and no_reply is not final failure.
++type smartUDPObservationEvent struct {
++	SchemaVersion   int    `json:"schema_version"`
++	At              string `json:"at"`
++	Event           string `json:"event"`
++	CoreVersion     string `json:"core_version"`
++	FlowID          string `json:"flow_id"`
++	Group           string `json:"group"`
++	Node            string `json:"node"`
++	Target          string `json:"target"`
++	Destination     string `json:"destination"`
++	Network         string `json:"network"`
++	AddressFamily   string `json:"address_family"`
++	SourceIP        string `json:"source_ip,omitempty"`
++	SourcePort      uint16 `json:"source_port,omitempty"`
++	DestinationIP   string `json:"destination_ip,omitempty"`
++	DestinationPort uint16 `json:"destination_port,omitempty"`
++	Inbound         string `json:"inbound"`
++	UploadedBytes   *int64 `json:"uploaded_bytes,omitempty"`
++	DownloadedBytes *int64 `json:"downloaded_bytes,omitempty"`
++	Duration        string `json:"duration,omitempty"`
++	ReplyLatency    string `json:"reply_latency,omitempty"`
++	Reason          string `json:"reason,omitempty"`
++}
++
++type smartUDPObservation struct {
++	base        smartUDPObservationEvent
++	started     time.Time
++	now         func() time.Time
++	mu          sync.Mutex
++	firstWrite  time.Time
++	written     atomic.Bool
++	replied     atomic.Bool
++	writeOnce   sync.Once
++	replyOnce   sync.Once
++	noReplyOnce sync.Once
++	closeOnce   sync.Once
++	sink        func(smartUDPObservationEvent)
++}
++
++func newSmartUDPObservation(group, node string, metadata *C.Metadata, sink func(smartUDPObservationEvent)) *smartUDPObservation {
++	base := smartUDPObservationEvent{SchemaVersion: 1, CoreVersion: C.Version, FlowID: utils.NewUUIDV4().String(), Group: group, Node: node,
++		Target: metadata.SmartTarget, Destination: metadata.WildcardTarget, Network: "udp", AddressFamily: "unknown", SourcePort: metadata.SrcPort, DestinationPort: metadata.DstPort, Inbound: metadata.Type.String()}
++	if metadata.SrcIP.IsValid() {
++		base.SourceIP = metadata.SrcIP.String()
++	}
++	if metadata.DstIP.IsValid() {
++		base.DestinationIP = metadata.DstIP.String()
++		if metadata.DstIP.Unmap().Is4() {
++			base.AddressFamily = "ipv4"
++		} else {
++			base.AddressFamily = "ipv6"
++		}
++	}
++	if base.Destination == "" {
++		base.Destination = metadata.Host
++		if base.Destination == "" {
++			base.Destination = base.DestinationIP
++		}
++	}
++	if sink == nil {
++		sink = func(event smartUDPObservationEvent) {
++			data, err := json.Marshal(event)
++			if err == nil {
++				log.Debugln("[SmartObservation] %s", data)
++			}
++		}
++	}
++	o := &smartUDPObservation{base: base, started: time.Now(), sink: sink, now: time.Now}
++	o.emit("association_opened", o.started, nil, nil, "", "")
++	return o
++}
++
++func (o *smartUDPObservation) emit(kind string, at time.Time, upload, download *int64, duration, reason string) {
++	e := o.base
++	e.Event = kind
++	e.At = at.Format("2006-01-02T15:04:05.000000000Z07:00")
++	e.UploadedBytes = upload
++	e.DownloadedBytes = download
++	e.Duration = duration
++	e.Reason = reason
++	if kind == "first_reply" {
++		o.mu.Lock()
++		first := o.firstWrite
++		o.mu.Unlock()
++		if !first.IsZero() && !at.Before(first) {
++			e.ReplyLatency = at.Sub(first).String()
++		}
++	}
++	o.sink(e)
++}
++
++func (o *smartUDPObservation) write(at time.Time, n int) {
++	o.writeOnce.Do(func() {
++		o.mu.Lock()
++		o.firstWrite = at
++		o.mu.Unlock()
++		v := int64(n)
++		o.emit("first_write", at, &v, nil, "", "")
++		o.written.Store(true)
++	})
++}
++
++func (o *smartUDPObservation) reply(at time.Time, n int) {
++	o.replyOnce.Do(func() { v := int64(n); o.emit("first_reply", at, nil, &v, "", ""); o.replied.Store(true) })
++}
++
++func (o *smartUDPObservation) noReply(at time.Time, signal smartMonitorSignal) {
++	if o == nil {
++		return
++	}
++	o.noReplyOnce.Do(func() {
++		upload, download := signal.uploadBytes, int64(0)
++		o.emit("no_reply", at, &upload, &download, signal.duration.String(), "no_response_at_observation_threshold")
++	})
++}
++
++func (o *smartUDPObservation) close(metadata *C.Metadata) {
++	o.closeOnce.Do(func() {
++		now := o.now()
++		tracker := statistic.DefaultManager.Get(metadata.UUID)
++		if tracker == nil {
++			o.emit("association_closed", now, nil, nil, now.Sub(o.started).String(), "tracker_unavailable")
++			return
++		}
++		info := tracker.Info()
++		upload, download := info.UploadTotal.Load(), info.DownloadTotal.Load()
++		reason := "closed"
++		if info.ClosedForCancellation() {
++			reason = "canceled"
++		} else if info.ClosedForDegradation() {
++			reason = "closed_for_degradation"
++		}
++		o.emit("association_closed", now, &upload, &download, now.Sub(info.Start).String(), reason)
++	})
++}
++
++type smartUDPObservationConn struct {
++	C.PacketConn
++	observation *smartUDPObservation
++	metadata    *C.Metadata
++}
++
++func (c *smartUDPObservationConn) WriteTo(data []byte, addr net.Addr) (int, error) {
++	n, err := c.PacketConn.WriteTo(data, addr)
++	if err == nil {
++		c.observation.write(c.observation.now(), n)
++	}
++	return n, err
++}
++func (c *smartUDPObservationConn) ReadFrom(data []byte) (int, net.Addr, error) {
++	n, addr, err := c.PacketConn.ReadFrom(data)
++	if err == nil {
++		c.observation.reply(c.observation.now(), n)
++	}
++	return n, addr, err
++}
++func (c *smartUDPObservationConn) WaitReadFrom() ([]byte, func(), net.Addr, error) {
++	data, put, addr, err := c.PacketConn.WaitReadFrom()
++	if err == nil {
++		c.observation.reply(c.observation.now(), len(data))
++	}
++	return data, put, addr, err
++}
++func (c *smartUDPObservationConn) Close() error {
++	c.observation.close(c.metadata)
++	return c.PacketConn.Close()
++}
++func (c *smartUDPObservationConn) Upstream() any           { return c.PacketConn }
++func (c *smartUDPObservationConn) ReaderReplaceable() bool { return c.observation.replied.Load() }
++func (c *smartUDPObservationConn) WriterReplaceable() bool { return c.observation.written.Load() }
++
++var _ C.PacketConn = (*smartUDPObservationConn)(nil)

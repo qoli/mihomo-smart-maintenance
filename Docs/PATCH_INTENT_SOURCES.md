@@ -503,3 +503,20 @@ Thread：`01a23f8b-df5a-7881-a237-d7e628ee51f2`。來源標題「我認為 Twitc
 - **觀測與限制：** Arc 的同一 Twitch 1080p60 影片 TCP 在單次關閉前約 0.25 Mbps，重試後換出口短暫約 8.35 Mbps，稍後再降；播放器未單靠關閉 TCP 恢復，UI 暫停／續播後仍卡頓。這是舊核心的對照，不能算候選自動恢復驗收。原始證據在 localClash 的 `.runtime/observations/twitch-arc-winner-20261204/`；本輪來源與契約證據在 `.runtime/twitch-transfer-001/`。
 - **實作選擇：** 下行主導且連續收資料的窗口建立本連線參考速率；連續兩個窗口降至參考的 75% 以下才發訊號，窗口沿用既有觀測時間。暫停／無資料／上傳主導重置參考，冷啟動平坦慢速不由相對下滑推知所需碼率。比例、窗口法及目標白名單是本次實作，不宣稱使用者逐項指定；白名單外只觀測，固定出口保留，YouTube 舊絕對門檻與 UDP 契約保持。
 - **後續授權：** 14:50:47 使用者要求 Git commit 與 push 後，安排 GPT-6.1 Terra High 呼叫 CI 發布新版本；[原文第 1148 行](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-34-21-01a23f8b-df5a-7881-a237-d7e628ee51f2.jsonl:1148)。依本倉庫 Release pinned Smart 的手動工作、不可變維護 commit tag 與 Alpha prerelease 流程執行；發布結果由確切 Actions run／Release 擁有，不包含正式 router 安裝或切換。
+
+
+<a id="t15"></a>
+### T15：localClash 週期讀取日誌，建立有時效語意的外部觀測表
+
+Thread：`01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。
+2026-12-05 06:14–06:16（Asia/Shanghai）。使用者先要求完成支持未來 Smart 權重的外部表，
+保留幾天觀察再決定下一步，指出資料時效；隨後明確要求由 localClash 週期讀取 Mihomo
+日誌，若不足可 patch 核心補輸出。
+
+原始使用者訊息：[時效與第一階段](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:375)、[開始實作與條件性核心觀測授權](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:393)。
+
+localClash 擁有外部表、原始／接收時間、去重、版本與時間查詢、資料缺口；本階段不產生
+或套用權重。核心現有 UDP 告警無 flow_id，且冷卻中零下載的 close 可能略過原統計，
+所以 A30 只補結構化 UDP 生命週期觀測，不改 winner 成功條件、冷卻、現有通道或統計
+記帳。輸出 schema、私有 flow_id、debug stream 與一次性事件數是實作選擇，並非使用者
+逐項指定。觀測來源 stream 無序號，不能聲稱全部嘗試已涵蓋；產品驗收另記實測版本。

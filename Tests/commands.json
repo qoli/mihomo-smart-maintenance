@@ -509,5 +509,39 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "udp-observation": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartUDP(Observation|NoResponse)",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartUDP(Observation|NoResponse)",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

@@ -576,5 +576,28 @@
     "accepted_limit": "此需求不承諾自動播放器恢復、最佳帶寬或所有候選皆受限時仍有替代出口。既有影片絕對門檻與五分鐘目標／協定冷卻保留。",
     "evidence_directory": ".runtime/twitch-transfer-001",
     "test_suite": "download-reconnect"
+  },
+  "0030-observe-udp-flow-lifecycle.patch": {
+    "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
+    "purpose": "輸出可關聯的 UDP 通道建立、首次傳出、首次回包、原觀測門檻無回包與關閉事件，供 localClash 外部觀測表消費；不改選舉、冷卻或既有通道生命週期。",
+    "contracts": [
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "直接上游提供版本化、帶原始時間及穩定 flow_id 的等價 UDP 生命週期日誌；受控封包、遲回包、錯誤不冒充回包及並行一次性契約通過。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_udp_observation.go",
+      "common/callback",
+      "tunnel/statistic"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a30",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t15"
+    ],
+    "test_suite": "udp-observation",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

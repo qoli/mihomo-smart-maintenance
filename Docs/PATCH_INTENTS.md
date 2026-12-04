@@ -491,3 +491,18 @@ T21 要加速否定帶寬不佳的 winner，又要求白名單外既有 TCP 不�
 downloadDegradations 帶上 target，舊 videoDegradations 保留 YouTube 消費 view，避免 Twitch 證據被舊消費者當成 YouTube 故障。第一段就固定慢、播放器暫停、來源碼率與出口容量之間，仍不能只憑被動 byte counter 判定；本 Patch 不承諾最佳出口或自動恢復所有播放器狀態。
 
 直接上游在相同傳輸下降、白名單、手選、協定與旁路串流條件下提供等價行為，並通過獨立的 download-reconnect、影片／UDP 與 producer-consumer 契約時，可退役差異。
+
+
+<a id="a30"></a>
+### A30：UDP 生命週期觀測供 localClash 建立外部表
+
+[T15](PATCH_INTENT_SOURCES.md#t15) 授權 localClash 維護有時效語意的觀測表，必要時由
+核心補日誌。A30 輸出帶核心版本、原始小數秒、flow_id、群組／節點／目標、來源與已知
+地址家族的 schema 1 JSON。一次通道記錄建立、首次成功寫出、首次回包與關閉；原有
+UDP/443 觀測門檻觸發時另記 no_reply，遲來回包不受阻斷。錯誤讀寫不冒充回包，無
+tracker 的關閉保留未知，不補零。
+
+日誌是觀測證據，不是選路成功或應用成功認證；沿用原 winner／冷卻／通道生命週期。
+輸出使用原 debug controller stream，不調高正式 stdout level。stream 無序號及丟失
+限制由 localClash 顯示，不能以關閉數或告警數假定完整嘗試分母。受控 UDP 封包、
+無回包後遲回包、重複關閉與並行首事件由 root-owned 契約驗證。
