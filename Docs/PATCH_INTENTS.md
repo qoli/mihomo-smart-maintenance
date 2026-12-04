@@ -77,6 +77,7 @@ Patch 的算法、檔案、helper、門檻與測試存取方式都可以重新�
 | [A24 0024-recheck-stale-smart-alternates-after-singleton-timeout.patch](../Patches/Mihomo/0024-recheck-stale-smart-alternates-after-singleton-timeout.patch) | [T16](PATCH_INTENT_SOURCES.md#t16) | SC-02, SC-03 | [維護意圖](#a24) |
 | [A25 0025-prefer-prior-url-success-in-first-recovery-cohort.patch](../Patches/Mihomo/0025-prefer-prior-url-success-in-first-recovery-cohort.patch) | [T17](PATCH_INTENT_SOURCES.md#t17) | SC-02, SC-03 | [維護意圖](#a25) |
 | [A27 0027-preview-smart-recovery-without-consuming-ordinary-turn.patch](../Patches/Mihomo/0027-preview-smart-recovery-without-consuming-ordinary-turn.patch) | [T19](PATCH_INTENT_SOURCES.md#t19) | SC-02, SC-03 | [維護意圖](#a27) |
+| [A28 0028-stage-smart-recovery-preview-by-url-history.patch](../Patches/Mihomo/0028-stage-smart-recovery-preview-by-url-history.patch) | [T20](PATCH_INTENT_SOURCES.md#t20) | SC-02, SC-03 | [維護意圖](#a28) |
 
 ## 歷史責任的設計邊界
 
@@ -471,3 +472,9 @@ HTTP proxy 對 CONNECT 回 5xx，能確認當次代理有回應，目標可達�
 ### A27 保留晚恢復出口的普通探測
 
 0026 在試探時拒絕的出口於原普通時機已恢復，兩案都未能在 30 秒內送達。0027 從 0025 取下一普通批的副本，在同一業務撥號的中段檢查。在第 1、3、7… 個普通批有機會試探。正常輪替仍按既有游標與逾時觸發，並優先使用探測資源。只有經業務連線驗證的成功測量才可發布。
+
+<a id="a28"></a>
+
+### A28 減少成功試探批的健康 CONNECT
+
+0027 固定組有六次提前交付。每次交付出口都是該批唯一有同 URL 正延遲歷史的出口。混合批先派有此歷史的成員，前組耗盡或計時到期後，剩餘成員可獨立測量及交付。只有真實業務連線獲接納才能因成功取消其餘試探。保留原有游標與普通時機。

@@ -18,7 +18,7 @@
       "component/smart",
       "constant/metadata.go"
     ],
-    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。 同批試探可按同 URL 成功歷史分組；前組業務撥號懸掛時後組可獨立交付。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02",
@@ -32,7 +32,7 @@
       "common/callback",
       "adapter/outbound/http.go"
     ],
-    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。 TCP winner 快取失效與節點失敗記帳分開：caller／核心／adapter 建連逾時可失效對應 winner，仍不計節點失敗。 HTTP CONNECT 5xx 群組觸發可先核實本次出口的健康 URL，失敗、混合或其他傳輸錯誤沿用全 provider 檢查。 單一候選建連逾時可觸發其他成員的健康 URL 重測，同時逾時共用一批；手動選定、明確取消及已有合資格健康替代成員均不觸發此重測。 同 URL 試探失敗、取消或只有健康回應時不寫入健康歷史。僅在全批明確拒絕且業務仍等待時試探。",
+    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。 TCP winner 快取失效與節點失敗記帳分開：caller／核心／adapter 建連逾時可失效對應 winner，仍不計節點失敗。 HTTP CONNECT 5xx 群組觸發可先核實本次出口的健康 URL，失敗、混合或其他傳輸錯誤沿用全 provider 檢查。 單一候選建連逾時可觸發其他成員的健康 URL 重測，同時逾時共用一批；手動選定、明確取消及已有合資格健康替代成員均不觸發此重測。 同 URL 試探失敗、取消或只有健康回應時不寫入健康歷史。僅在全批明確拒絕且業務仍等待時試探。 混合歷史的試探中，後組於前組耗盡或 50 毫秒先行時間到期時開始。試探預算不足 100 毫秒時全批同時開始。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "source_status": "adopted"

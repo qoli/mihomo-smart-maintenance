@@ -475,5 +475,22 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "recovery-waves": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartRecoveryWaves",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

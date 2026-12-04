@@ -1,0 +1,87 @@
+diff --git a/adapter/outboundgroup/smart_recovery_preview.go b/adapter/outboundgroup/smart_recovery_preview.go
+--- a/adapter/outboundgroup/smart_recovery_preview.go
++++ b/adapter/outboundgroup/smart_recovery_preview.go
+@@ -78,6 +78,61 @@
+ }
+ 
+ func (s *Smart) runRecoveryPreview(preview *smartRecoveryPreview, batch *smartHealthBatch, cohort []C.Proxy, expected utils.IntRanges[uint16], metadata *C.Metadata, offers chan<- smartPreviewOffer) {
++	defer func() {
++		preview.cancel()
++		s.recovery.mu.Lock()
++		s.recovery.preview = nil
++		close(preview.done)
++		s.recovery.mu.Unlock()
++	}()
++	first, rest := smartPreviewWaves(preview.ctx, s.testUrl, cohort)
++	if len(rest) == 0 {
++		s.runPreviewWave(preview, batch, first, expected, metadata, offers)
++		return
++	}
++	// An accepted connection cancels both waves. Health success alone leaves
++	// the timer running and cannot strand an exit in the second wave.
++	timer := time.NewTimer(smartPreviewHeadStart)
++	defer timer.Stop()
++	done := make(chan struct{})
++	go func() { defer close(done); s.runPreviewWave(preview, batch, first, expected, metadata, offers) }()
++	select {
++	case <-preview.ctx.Done():
++	case <-done:
++	case <-timer.C:
++	}
++	if preview.ctx.Err() == nil {
++		s.runPreviewWave(preview, batch, rest, expected, metadata, offers)
++	}
++	<-done
++}
++
++const smartPreviewHeadStart = 50 * time.Millisecond
++
++func smartPreviewWaves(ctx context.Context, url string, cohort []C.Proxy) (first, rest []C.Proxy) {
++	deadline, ok := ctx.Deadline()
++	if !ok || time.Until(deadline) < 2*smartPreviewHeadStart {
++		return cohort, nil
++	}
++	for _, p := range cohort {
++		if _, ok := p.(smartURLPreviewer); !ok {
++			continue
++		}
++		if hasSuccessfulHealthSample(p, url) {
++			first = append(first, p)
++		} else {
++			rest = append(rest, p)
++		}
++	}
++	if len(first) == 0 || len(rest) == 0 {
++		return cohort, nil
++	}
++	return first, rest
++}
++
++// Each wave measures in parallel and tries verified exits serially. A slow
++// business dial in the first wave cannot block the second wave's delivery.
++func (s *Smart) runPreviewWave(preview *smartRecoveryPreview, batch *smartHealthBatch, cohort []C.Proxy, expected utils.IntRanges[uint16], metadata *C.Metadata, offers chan<- smartPreviewOffer) {
+ 	ctx := preview.ctx
+ 	samples := make(chan smartMeasuredExit, len(cohort))
+ 	var workers sync.WaitGroup
+@@ -89,6 +144,9 @@
+ 		workers.Add(1)
+ 		go func(p C.Proxy, probe smartURLPreviewer) {
+ 			defer workers.Done()
++			if ctx.Err() != nil || !s.previewEligible(metadata, batch, p) {
++				return
++			}
+ 			if commit := probe.PreviewURLTest(ctx, s.testUrl, expected); commit != nil {
+ 				samples <- smartMeasuredExit{p, commit}
+ 			}
+@@ -120,11 +178,6 @@
+ 			conn.Close()
+ 		}
+ 	}
+-	preview.cancel()
+-	s.recovery.mu.Lock()
+-	s.recovery.preview = nil
+-	close(preview.done)
+-	s.recovery.mu.Unlock()
+ }
+ 
+ func (s *Smart) acceptPreview(ctx context.Context, metadata *C.Metadata, batch *smartHealthBatch, offer smartPreviewOffer) bool {

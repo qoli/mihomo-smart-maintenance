@@ -524,5 +524,27 @@
     ],
     "test_suite": "recovery-preview",
     "evidence_directory": ".runtime/smart-recovery-0027-001"
+  },
+  "0028-stage-smart-recovery-preview-by-url-history.patch": {
+    "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",
+    "purpose": "同一批試探內讓有同 URL 成功歷史的出口先行，在其完成業務連線時省去剩餘健康 CONNECT。",
+    "contracts": [
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "上游已能減少成功試探中的額外 CONNECT，保留第二組的有界等待與原普通批次。",
+    "status": "new-user-authorized-behavior",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "watch_paths": [
+      "adapter/adapter.go",
+      "adapter/outboundgroup",
+      "adapter/outbound/http.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a28",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t20"
+    ],
+    "test_suite": "recovery-waves",
+    "evidence_directory": ".runtime/smart-recovery-0028-001"
   }
 }

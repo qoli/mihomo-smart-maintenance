@@ -480,3 +480,11 @@ Cwd：`/Volumes/Data/Github/localClash`。維護 owner：`mihomo-smart-maintenan
 2026-12-04（Asia/Shanghai），使用者同意依 `.runtime/smart-recovery-0027-objective/objective.md` 實作與配對。首要條件是試探時曾拒絕的出口稍後恢復時，仍能在原普通批交付。基線維護提交為 `4ff529b2317b083dd121af37bc660ad5500b540b`，0026 的配對及診斷見 `.runtime/smart-recovery-cadence-0026-001/report.md`。
 
 2026-12-04 07:01（Asia/Shanghai），使用者在「優化 mihomo 大規模出口性能」對話中確認採用 0027 作為新的來源基線。100 與 2,377 成員的配對均驗證，試探遭拒後才恢復的出口仍於原普通批交付。固定 20 案兩版全部送達，P95 從 15.166 秒降至 12.639 秒，後續 502 由 18 次降至 12 次，自動健康 CONNECT 則由 380 增至 440 次。受測 Linux amd64-v1 核心的 SHA-256 為 `d3335d65fdab6274fd8202786d5089fab1e66a756c4580a65b5675d69a12088d`。[使用者採用決定](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T04-34-25-01a23cb4-45f3-7a21-afc3-2d4922534fdf_01a23d9d-8dff-7242-beb3-006a7d2b990e.jsonl:2783) · [iStoreOS VM 配對報告](/Volumes/Data/Github/localClash/.runtime/istoreos-acceptance/smart-cadence-0027-001/report.md)
+
+<a id="t20"></a>
+
+### T20 以 0027 為基線減少額外健康 CONNECT
+
+2026-12-04（Asia/Shanghai），使用者同意依據 0027 配對結果實作下一候選，以 iStoreOS VM 核對恢復延遲、晚恢復出口在普通批的交付及健康流量。設計及事前判準保存於 `.runtime/smart-recovery-0028-objective/objective.md`。基線維護提交為 `54d44806df94626409e82a9fb9190e443b22469d`。
+
+2026-12-04 08:35（Asia/Shanghai），使用者依 iStoreOS 配對結果採用 0028 為正式 Patch。固定 20 案兩版均全部送達，健康 CONNECT 由 440 降至 386，業務 CONNECT 各 72 次。十二組晚恢復配對均在原普通批交付。逐案紀錄見 `.runtime/smart-recovery-0028-001/report.md`。[使用者採用決定](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T07-08-32-01a23cb4-45f3-7a21-afc3-2d4922534fdf_01a23e2a-a7b2-7b33-9104-0414665ad21f.jsonl:1172)
