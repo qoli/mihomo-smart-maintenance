@@ -625,5 +625,25 @@
       "0029-reselect-degraded-allowlisted-downloads.patch"
     ],
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0032-observe-aligned-traffic-windows.patch": {
+    "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
+    "purpose": "輸出共用約一秒時鐘的來源 IP／實際 host／TCP-UDP／代理鏈位元組差量；包含短連線、無下行窗口及可核對的 runtime／batch／part 身分，供 LocalClash 合計服務峰值與停頓，不選點、不改權重或既有處置。",
+    "contracts": [
+      "SC-05"
+    ],
+    "retire_when": "上游提供同等共用時鐘、短連線收尾與缺失可辨識的原始流量窗口，且 LocalClash 對多裝置、多 host、混合協定的合計契約通過。",
+    "status": "implemented",
+    "watch_paths": [
+      "tunnel/statistic/manager.go",
+      "tunnel/statistic/tracker.go",
+      "tunnel/statistic/traffic_observation.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a32",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t23"
+    ],
+    "test_suite": "traffic-observation",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

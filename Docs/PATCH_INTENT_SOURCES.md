@@ -535,3 +535,11 @@ Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localC
 保留長連線的平坦速率，獨立標記保留舊 UDP 消費者相容；此週期／輸出形狀亦屬實作選擇。沿用低速門檻、相對下降算法、
 無下行重置、正下行主導資格及量測欄位屬實作選擇，不倒推為使用者逐項指定。被動流量
 不能測出可用容量、播放器碼率或應用卡頓；未收齊的資料及正式部署狀態必須分開記錄。
+
+<a id="t23"></a>
+
+### T23：Figma 突發載入的跨連線觀測
+
+Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。2026-12-05 16:38:29（Asia/Shanghai），使用者明確要求 LocalClash 記錄同一裝置、同一服務多條連線的短時間合計速率、峰值和停頓時間，先累積資料、不改選路或權重；Mihomo 日誌不足可補輸出。[原始使用者訊息](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:5245)。
+
+使用者觀察到 Figma 瞬間約 20 MB/s，截圖未保留該瞬間；這是使用者現場觀察，不把截圖中的累計 MB 反推為否定，也不把單次峰值當成應用固定最低需求。已發布的 A31 每流 30 秒窗口／lifetime peak 無法重建同時跨 flow 峰值，且完整 host 可能只剩 wildcard。A32 僅補 raw host／source／common clock 位元組窗口及可辨識漏輸出的 batch，服務分類與外部表由 LocalClash 擁有。約一秒、30 秒封裝及 part 格式為實作選擇，未授權本次公開發布、改權重或額外自動斷線。

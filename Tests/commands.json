@@ -579,5 +579,41 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "traffic-observation": [
+    {
+      "argv": [
+        "env",
+        "MIHOMO_TRAFFIC_FIXTURE={output}/traffic-input.json",
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./tunnel/statistic",
+        "-run",
+        "^TestTrafficObservation",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "./tunnel/statistic",
+        "-run",
+        "^TestTrafficObservation",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

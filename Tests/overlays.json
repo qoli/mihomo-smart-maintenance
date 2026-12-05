@@ -140,5 +140,9 @@
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_throughput_observation_test.go",
     "destination": "adapter/outboundgroup/smart_throughput_observation_test.go"
+  },
+  {
+    "source": "Tests/Contracts/tunnel/statistic/traffic_observation_test.go",
+    "destination": "tunnel/statistic/traffic_observation_test.go"
   }
 ]
