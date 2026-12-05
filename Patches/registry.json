@@ -599,5 +599,31 @@
     ],
     "test_suite": "udp-observation",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0031-observe-download-throughput.patch": {
+    "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
+    "purpose": "輸出跨端口 TCP／UDP 的持續低速、相對吞吐下降及關閉摘要，供 localClash 外部觀測表消費；沿用 tracker／tick，不擴大既有選路或主動處置。",
+    "contracts": [
+      "SC-04",
+      "SC-05"
+    ],
+    "retire_when": "直接上游提供可關聯、版本化的同等下載量測日誌，跨端口、TCP／UDP、暫停、相對下滑及處置範圍不變的契約通過。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_throughput_observation.go",
+      "adapter/outboundgroup/smart_download_quality.go",
+      "tunnel/statistic"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a31",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t22"
+    ],
+    "test_suite": "throughput-observation",
+    "depends_on": [
+      "0030-observe-udp-flow-lifecycle.patch",
+      "0029-reselect-degraded-allowlisted-downloads.patch"
+    ],
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

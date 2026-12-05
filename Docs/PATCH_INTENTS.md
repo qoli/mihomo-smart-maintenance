@@ -506,3 +506,22 @@ tracker 的關閉保留未知，不補零。
 輸出使用原 debug controller stream，不調高正式 stdout level。stream 無序號及丟失
 限制由 localClash 顯示，不能以關閉數或告警數假定完整嘗試分母。受控 UDP 封包、
 無回包後遲回包、重複關閉與並行首事件由 root-owned 契約驗證。
+
+<a id="a31"></a>
+### A31：持續下載低速及傳輸摘要供外部觀測表消費
+
+[T22](PATCH_INTENT_SOURCES.md#t22) 將觀測擴及 YouTube 與其他下載的帶寬表現。
+核心只輸出 tracker 實測 payload、原始時間、版本、穩定 flow_id、群組／節點／目的地／
+協定，供 localClash 週期消費，不新增選路或關閉行為。沿用現有 monitor tick，對 Smart
+非內部 TCP／UDP 連線跨端口採樣；既有主動處置仍限於原先資格，觀測範圍不擴大處置範圍。
+
+連續正下行、下載主導時沿用既有絕對低速門檻及相對下降算法輸出訊號。無下行／上傳主導
+重置連續下載判定；連線關閉另輸出實際 byte total、生命週期均速、tracker 峰值、已採樣的
+有下行／無下行時長及關閉原因。摘要包含 quiet 時間，不能冒充可用容量或播放器需求。另按外部收集器預設 30 秒
+節奏輸出有傳輸活動的差量窗口，使長時間平坦速率仍可觀測；全無 byte 增量的窗口略過。
+無 tracker 時不補零；不新增逐秒日誌或額外輪詢器。獨立 `[SmartThroughput]` 標記讓舊
+UDP-only 消費者忽略新事件並繼續收集，避免未知事件中斷。必要 hooks 為既有 monitor 的 tracker
+採樣及關閉；debug controller stream 的缺口限制沿用 A30。
+
+直接上游提供可關聯、版本化的等價訊號與摘要，並通過跨端口、TCP／UDP、低速／相對下降、
+暫停、手選及既有處置範圍不變的契約後，可退役此觀測差異。

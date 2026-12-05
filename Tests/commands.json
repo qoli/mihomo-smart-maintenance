@@ -543,5 +543,41 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "throughput-observation": [
+    {
+      "argv": [
+        "env",
+        "MIHOMO_THROUGHPUT_FIXTURE={output}/throughput-input.json",
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartThroughput",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestSmartThroughput",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }

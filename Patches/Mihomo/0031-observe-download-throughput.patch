@@ -1,0 +1,244 @@
+diff --git a/adapter/outboundgroup/smart_active_monitor.go b/adapter/outboundgroup/smart_active_monitor.go
+--- a/adapter/outboundgroup/smart_active_monitor.go
++++ b/adapter/outboundgroup/smart_active_monitor.go
+@@ -61,6 +61,7 @@
+ 	tracker         statistic.Tracker
+ 	videoCDN        bool
+ 	downloadQuality smartDownloadQuality
++	throughput      *smartThroughputObservation
+ 
+ 	mu                    sync.Mutex
+ 	closed                bool
+@@ -110,7 +111,7 @@
+ }
+ 
+ func (s *Smart) monitorActiveConnection(conn C.Conn, proxy C.Proxy, metadata *C.Metadata) C.Conn {
+-	if metadata == nil || metadata.NetWork != C.TCP || metadata.DstPort != 443 || metadata.Type == C.INNER || metadata.WildcardTarget == "" {
++	if metadata == nil || metadata.NetWork != C.TCP || metadata.Type == C.INNER {
+ 		return conn
+ 	}
+ 
+@@ -122,17 +123,21 @@
+ }
+ 
+ func (s *Smart) monitorActivePacketConnectionObserved(conn C.PacketConn, proxy C.Proxy, metadata *C.Metadata, observation *smartUDPObservation) C.PacketConn {
+-	if metadata == nil || metadata.NetWork != C.UDP || metadata.DstPort != 443 || metadata.Type == C.INNER || metadata.WildcardTarget == "" {
++	if metadata == nil || metadata.NetWork != C.UDP || metadata.Type == C.INNER {
+ 		return conn
+ 	}
+ 	traffic := s.trackActiveTraffic(proxy, metadata)
+ 	traffic.udpObservation = observation
++	if observation != nil {
++		traffic.throughput.base.FlowID = observation.base.FlowID
++	}
+ 	return callback.NewCloseCallbackPacketConn(conn, traffic.close)
+ }
+ 
+ func (s *Smart) trackActiveTraffic(proxy C.Proxy, metadata *C.Metadata) *smartMonitoredTraffic {
+ 	monitored := &smartMonitoredTraffic{
+ 		smart:          s,
++		throughput:     newSmartThroughputObservation(s.Name(), proxy.Name(), metadata),
+ 		proxyName:      proxy.Name(),
+ 		target:         metadata.SmartTarget,
+ 		wildcardTarget: metadata.WildcardTarget,
+@@ -161,6 +166,9 @@
+ 	}
+ 	c.mu.Unlock()
+ 	if remove {
++		if tracker := c.smart.findActiveTracker(c); tracker != nil {
++			c.throughput.sample(tracker.Info(), time.Now(), true)
++		}
+ 		c.smart.removeActiveConnection(c)
+ 	}
+ }
+@@ -334,6 +342,11 @@
+ 			continue
+ 		}
+ 		info := tracker.Info()
++		conn.throughput.sample(info, now, false)
++		// Observation spans ports; automatic actions retain their original scope.
++		if conn.metadata.DstPort != 443 || conn.metadata.WildcardTarget == "" {
++			continue
++		}
+ 		conn.observeTotals(info.UploadTotal.Load(), info.DownloadTotal.Load(), now)
+ 		if signal, ok := conn.sample(now); ok {
+ 			s.handleActiveDegradation(conn, signal, now)
+diff --git a/adapter/outboundgroup/smart_throughput_observation.go b/adapter/outboundgroup/smart_throughput_observation.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_throughput_observation.go
+@@ -0,0 +1,174 @@
++package outboundgroup
++
++import (
++	"encoding/json"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/common/utils"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++)
++
++// Match the default external collector cadence without logging every tick.
++const smartThroughputReportInterval = 30 * time.Second
++
++type smartThroughputMeasurement struct {
++	RateBasis         string   `json:"rate_basis"`
++	WindowStart       string   `json:"window_start"`
++	DownloadRate      float64  `json:"download_bytes_per_second"`
++	ReferenceRate     *float64 `json:"reference_bytes_per_second,omitempty"`
++	PeakRate          int64    `json:"peak_download_bytes_per_second"`
++	PeakRateBasis     string   `json:"peak_rate_basis"`
++	SampledDuration   string   `json:"sampled_duration,omitempty"`
++	ReceivingDuration string   `json:"receiving_duration,omitempty"`
++	QuietDuration     string   `json:"no_download_duration,omitempty"`
++	State             string   `json:"state"`
++}
++
++type smartThroughputEvent struct {
++	smartUDPObservationEvent
++	Bandwidth smartThroughputMeasurement `json:"bandwidth"`
++}
++
++// This observer shares the existing sampler, never its routing decisions.
++// Continuous positive payload is evidence of delivery, not requested bitrate.
++type smartThroughputObservation struct {
++	reportStart                  time.Time
++	reportUpload, reportDownload int64
++	reportReceiving, reportQuiet time.Duration
++	mu                           sync.Mutex
++	base                         smartUDPObservationEvent
++	lastAt                       time.Time
++	upload, download             int64
++	receiving, quiet             time.Duration
++	quality                      smartDownloadQuality
++	slowStart                    time.Time
++	slowUpload, slowDownload     int64
++	slowSignaled, closed         bool
++	sink                         func(smartThroughputEvent)
++}
++
++func newSmartThroughputObservation(group, node string, m *C.Metadata) *smartThroughputObservation {
++	base := smartUDPObservationEvent{SchemaVersion: 1, CoreVersion: C.Version, FlowID: utils.NewUUIDV4().String(), Group: group, Node: node,
++		Target: m.SmartTarget, Destination: m.WildcardTarget, Network: m.NetWork.String(), AddressFamily: "unknown", SourcePort: m.SrcPort, DestinationPort: m.DstPort, Inbound: m.Type.String()}
++	if m.SrcIP.IsValid() {
++		base.SourceIP = m.SrcIP.String()
++	}
++	if m.DstIP.IsValid() {
++		base.DestinationIP = m.DstIP.String()
++		if m.DstIP.Unmap().Is4() {
++			base.AddressFamily = "ipv4"
++		} else {
++			base.AddressFamily = "ipv6"
++		}
++	}
++	if base.Destination == "" {
++		base.Destination = m.Host
++		if base.Destination == "" {
++			base.Destination = base.DestinationIP
++		}
++	}
++	return &smartThroughputObservation{base: base, sink: func(e smartThroughputEvent) {
++		data, err := json.Marshal(e)
++		if err == nil {
++			log.Debugln("[SmartThroughput] %s", data)
++		}
++	}}
++}
++
++func (o *smartThroughputObservation) emit(kind, reason string, start, at time.Time, upload, download, peak int64, reference float64) {
++	duration := at.Sub(start)
++	if duration <= 0 {
++		return
++	}
++	e := smartThroughputEvent{smartUDPObservationEvent: o.base,
++		Bandwidth: smartThroughputMeasurement{RateBasis: "window_average", WindowStart: start.Format("2006-01-02T15:04:05.000000000Z07:00"),
++			DownloadRate: float64(download) / duration.Seconds(), PeakRate: peak, PeakRateBasis: "tracker_lifetime", State: "download_observed"}}
++	e.Event, e.At, e.Reason = kind, at.Format("2006-01-02T15:04:05.000000000Z07:00"), reason
++	e.Duration, e.UploadedBytes, e.DownloadedBytes = duration.String(), &upload, &download
++	if reference > 0 {
++		e.Bandwidth.ReferenceRate = &reference
++	}
++	if download == 0 {
++		e.Bandwidth.State = "no_download_observed"
++	}
++	if kind == "throughput_window" {
++		e.Bandwidth.SampledDuration = (o.receiving - o.reportReceiving + o.quiet - o.reportQuiet).String()
++		e.Bandwidth.ReceivingDuration = (o.receiving - o.reportReceiving).String()
++		e.Bandwidth.QuietDuration = (o.quiet - o.reportQuiet).String()
++	}
++	if kind == "throughput_summary" {
++		e.Bandwidth.RateBasis = "connection_lifetime"
++		e.Bandwidth.SampledDuration = (o.receiving + o.quiet).String()
++		e.Bandwidth.ReceivingDuration = o.receiving.String()
++		e.Bandwidth.QuietDuration = o.quiet.String()
++		if download == 0 {
++			e.Bandwidth.State = "no_download_observed"
++		}
++	}
++	o.sink(e)
++}
++
++// Tracker totals are read once per tick. No relay wrapper counts bytes twice,
++// and no one-second log is emitted for normal traffic.
++func (o *smartThroughputObservation) sample(info *statistic.TrackerInfo, now time.Time, closing bool) {
++	o.mu.Lock()
++	defer o.mu.Unlock()
++	if o.closed {
++		return
++	}
++	if o.lastAt.IsZero() {
++		o.lastAt = info.Start
++		o.reportStart = info.Start
++		o.quality.lastSample = info.Start
++	}
++	previous := o.lastAt
++	upload, download := info.UploadTotal.Load(), info.DownloadTotal.Load()
++	up, down := upload-o.upload, download-o.download
++	duration := now.Sub(previous)
++	if duration > 0 {
++		if down > 0 {
++			o.receiving += duration
++		} else {
++			o.quiet += duration
++		}
++		o.quality.observe(up, down, now)
++		if down <= 0 || down <= up || float64(down)/duration.Seconds() >= smartMonitorSlowBytesPerSecond {
++			o.slowStart = time.Time{}
++			o.slowUpload, o.slowDownload = 0, 0
++			o.slowSignaled = false
++		} else {
++			if o.slowStart.IsZero() {
++				o.slowStart = previous
++			}
++			o.slowUpload += up
++			o.slowDownload += down
++		}
++		if signal, ok := o.quality.takeSignal(); ok {
++			o.emit("throughput_signal", signal.reason, now.Add(-signal.duration), now, signal.uploadBytes, signal.downloadBytes, info.MaxDownloadRate.Load(), signal.referenceRate)
++		} else if !o.slowSignaled && !o.slowStart.IsZero() && now.Sub(o.slowStart) >= smartMonitorSlowResponseAfter && o.slowDownload >= smartMonitorMinDownloadBytes {
++			o.slowSignaled = true
++			o.emit("throughput_signal", "sustained-low-throughput", o.slowStart, now, o.slowUpload, o.slowDownload, info.MaxDownloadRate.Load(), 0)
++		}
++		o.lastAt, o.upload, o.download = now, upload, download
++	}
++	if !closing && now.Sub(o.reportStart) >= smartThroughputReportInterval {
++		if upload != o.reportUpload || download != o.reportDownload {
++			o.emit("throughput_window", "periodic_transfer_sample", o.reportStart, now, upload-o.reportUpload, download-o.reportDownload, info.MaxDownloadRate.Load(), 0)
++		}
++		o.reportStart, o.reportUpload, o.reportDownload = now, upload, download
++		o.reportReceiving, o.reportQuiet = o.receiving, o.quiet
++	}
++	if closing {
++		o.closed = true
++		reason := "closed"
++		if info.ClosedForCancellation() {
++			reason = "canceled"
++		} else if info.ClosedForDegradation() {
++			reason = "closed_for_degradation"
++		}
++		o.emit("throughput_summary", reason, info.Start, now, upload, download, info.MaxDownloadRate.Load(), 0)
++	}
++}

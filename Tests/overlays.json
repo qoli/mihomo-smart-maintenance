@@ -136,5 +136,9 @@
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_udp_observation_test.go",
     "destination": "adapter/outboundgroup/smart_udp_observation_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_throughput_observation_test.go",
+    "destination": "adapter/outboundgroup/smart_throughput_observation_test.go"
   }
 ]
