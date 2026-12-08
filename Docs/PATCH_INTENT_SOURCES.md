@@ -563,3 +563,8 @@ T24 首次 VM 正向驗證另外發現 a03 撤銷掛點位於普通採樣，產�
 Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。2026-12-08 22:10:35（Asia/Shanghai）使用者指出只獎勵有流量的出口會排擠未知出口，並要求地區偏好至少縮減八成。22:12:44 回覆「好，同意，按照新設計實現。」[原始修正](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:12362)；[接受設計](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:12392)。
 
 接受的設計以可比下載的相對優勢提供有界加分，每十次符合條件的新請求留一次試用，劣化撤回加分。LocalClash 擁有公式與模板。核心提供帶期限的候選偏好、真實試用、連線序號及選中回執。兩次獨立交付、保守速率區間、相對差公式及確認試用的實作細節由本次實作選定。
+
+<a id="t26"></a>
+### T26 觀察加分對 winner 的影響
+
+Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。2026-12-09（Asia/Shanghai）使用者詢問十筆正式連線中加分真正改變了幾次 winner，並將變更限定在日誌層。先前回執僅能證實加分參與選路。A35 保存決策當時可取得的對照，以新回執支援前瞻核對。

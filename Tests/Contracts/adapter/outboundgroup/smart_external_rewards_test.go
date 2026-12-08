@@ -1,8 +1,12 @@
 package outboundgroup
 
 import (
+	"encoding/json"
+	"github.com/metacubex/mihomo/component/smart"
+	"github.com/metacubex/mihomo/log"
 	"net"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,7 +117,36 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 	for i := 1; i < 9; i++ {
 		request("native")
 	}
+	receipts := log.Subscribe()
+	defer log.UnSubscribe(receipts)
+	nextReceipt := func() smartexternal.Decision {
+		t.Helper()
+		timeout := time.After(3 * time.Second)
+		for {
+			select {
+			case line := <-receipts:
+				raw, ok := strings.CutPrefix(line.Payload, "[SmartExternalReward] ")
+				if !ok {
+					continue
+				}
+				var d smartexternal.Decision
+				if err := json.Unmarshal([]byte(raw), &d); err != nil {
+					t.Fatal(err)
+				}
+				if d.Event == "external_reward_selected" && d.RuntimeID == id.RuntimeID {
+					return d
+				}
+			case <-timeout:
+				t.Fatal("missing dial receipt")
+			}
+		}
+	}
 	request("alternate")
+	trial := nextReceipt()
+	c0 := trial.SelectionComparison
+	if trial.Applied || c0 == nil || !c0.Trial || c0.UnweightedFirst != "native" || c0.WeightedFirst != "native" || c0.RankChanged || c0.PreferredNode != "alternate" || c0.NativePreferenceChange != "not_applicable" {
+		t.Fatalf("unexpected trial comparison: %+v", c0)
+	}
 	request("native")
 	proof := snap.Entries[0]
 	proof.ID = "reward"
@@ -127,6 +160,11 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	request("alternate")
+	boosted := nextReceipt()
+	c1 := boosted.SelectionComparison
+	if !boosted.Applied || c1 == nil || c1.Trial || c1.UnweightedFirst != "native" || c1.WeightedFirst != "alternate" || !c1.RankChanged || c1.PreferredNode != boosted.Chains[0] || !c1.CacheScopeAdvanced || c1.NativePreferenceChange != "unknown" {
+		t.Fatalf("unexpected boosted comparison: %+v", c1)
+	}
 	sm.Revoke(id, smartexternal.Revocation{SourceIP: m.SrcIP.String(), Destination: m.Host, Group: s.Name(), Node: "alternate", Network: "tcp", AddressFamily: "unknown", At: time.Now(), Until: time.Now().Add(time.Minute)})
 	// Both paths remain healthy. Even if native Smart chooses the same exit,
 	// the next request must run a new election without the withdrawn score.
@@ -143,4 +181,30 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 	deadline, _ := ctx.Deadline()
 	c.SetDeadline(deadline)
 	contractEcho(t, c, "after withdrawal")
+}
+
+func TestExternalRewardsCacheComparison(t *testing.T) {
+	cached := &smart.UnwrapResult{Proxy: "winner"}
+	for _, tc := range []struct {
+		name                              string
+		state                             smartProxySelectionState
+		eligible, advanced                bool
+		preferred, outcome, cache, change string
+	}{
+		{"identical", smartProxySelectionState{cached: cached}, true, false, "winner", "relative_advantage", "reusable", "unchanged"},
+		{"different", smartProxySelectionState{cached: cached}, true, false, "other", "relative_advantage", "reusable", "changed"},
+		{"new scope", smartProxySelectionState{cached: cached}, true, true, "other", "relative_advantage", "reusable", "unknown"},
+		{"miss", smartProxySelectionState{}, false, false, "other", "relative_advantage", "miss", "unknown"},
+		{"ineligible", smartProxySelectionState{cached: cached}, false, false, "other", "relative_advantage", "ineligible", "unknown"},
+		{"expired", smartProxySelectionState{cached: cached, cacheExpired: true}, true, false, "other", "relative_advantage", "expired", "unknown"},
+		{"recheck", smartProxySelectionState{cached: cached, reselect: "priority-recheck-due"}, true, false, "other", "relative_advantage", "priority-recheck-due", "unknown"},
+		{"fallback", smartProxySelectionState{cached: cached}, true, false, "other", "preferred_dial_fallback", "reusable", "not_applicable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.state.compareRewardSelection(tc.eligible, tc.advanced, false, "winner", tc.preferred, tc.preferred, tc.outcome)
+			if got.CacheState != tc.cache || got.NativePreferenceChange != tc.change || (tc.state.cached != nil && got.CachedNode != "winner") {
+				t.Fatalf("comparison: %+v", got)
+			}
+		})
+	}
 }

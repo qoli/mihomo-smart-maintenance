@@ -707,5 +707,27 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0035-log-relative-selection-comparison.patch": {
+    "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
+    "purpose": "在既有選路回執記錄同批候選加分前後的首位，以及可直接沿用的原生快取首選。",
+    "contracts": [
+      "SC-08"
+    ],
+    "retire_when": "上游可在同一選路回執提供等價對照並通過契約。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a35",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t26"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

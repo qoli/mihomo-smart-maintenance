@@ -158,7 +158,7 @@
       "tunnel/statistic/traffic_observation.go",
       "tunnel/tunnel.go"
     ],
-    "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。",
+    "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。 回執可比較當次排名與可沿用的原生快取首選，未執行的原生競速勝者為未知。",
     "candidate_disposition": "new",
     "source_status": "implemented"
   }

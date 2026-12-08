@@ -1,0 +1,206 @@
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+index aaab8059..9c54dbd6 100644
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -75,7 +75,7 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 	opts := smartSelectionOptions{members: s.memberIndex(all), cachedOnly: true, checkPriority: !s.prioritySortOnly && metadata.NetWork == C.TCP && len(s.policyPriority) > 0}
+ 	proxies, asn, state := s.selectProxiesWithState(metadata, all, opts)
+ 	if !state.fixed && (relative.Trial || relative.HasBonus) {
+-		if selected, ok := s.relativeSelection(metadata, all, opts.members, proxies, relative); ok {
++		if selected, ok := s.relativeSelection(metadata, all, opts.members, proxies, state, relative); ok {
+ 			return selected, nil
+ 		}
+ 	}
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+index 11fabe2f..58b85ed4 100644
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -42,7 +42,7 @@ func (s *Smart) revokeExternalReward(metadata *C.Metadata, node, flow, reason st
+ 
+ // Trials and awarded requests use a one-request preference. Neither writes a
+ // learned weight nor publishes a winner to the native shared cache.
+-func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *smartMembers, cached []C.Proxy, view smartexternal.Selection) (smartDialSelection, bool) {
++func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *smartMembers, cached []C.Proxy, cacheState smartProxySelectionState, view smartexternal.Selection) (smartDialSelection, bool) {
+ 	fresh, asn, state := s.selectProxiesWithState(metadata, all, smartSelectionOptions{fresh: true, strictHealth: true, fullRanking: true, members: members})
+ 	if view.Trial {
+ 		log.Debugln("[Smart] Relative trial: group=[%s] target=[%s] revision=%d eligible=%d members=%d", s.Name(), metadata.SmartTarget, view.Revision, len(fresh), len(all))
+@@ -82,19 +82,28 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 			}
+ 		}
+ 	}
+-	weight := func(p C.Proxy) float64 {
++	nativeWeight := func(p C.Proxy) float64 {
+ 		w, ok := state.nativeWeights[p.Name()]
+ 		if !ok {
+ 			w = s.getPriorityFactor(p.Name())
+ 		}
+-		return w * (1 + view.Entries[p.Name()].EffectivePoints)
++		return w
+ 	}
+ 	best := preferred[0]
++	unweighted := best
++	nativeMax := nativeWeight(best)
++	weightedMax := nativeMax * (1 + view.Entries[best.Name()].EffectivePoints)
+ 	for _, p := range preferred[1:] {
+-		if weight(p) > weight(best) {
+-			best = p
++		base := nativeWeight(p)
++		boosted := base * (1 + view.Entries[p.Name()].EffectivePoints)
++		if base > nativeMax {
++			unweighted, nativeMax = p, base
++		}
++		if boosted > weightedMax {
++			best, weightedMax = p, boosted
+ 		}
+ 	}
++	weightedFirst := best.Name()
+ 	reason := "relative_advantage"
+ 	if view.Trial {
+ 		incumbent := best.Name()
+@@ -132,9 +141,44 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 			outcome = "preferred_dial_fallback"
+ 		}
+ 		d := view.Receipt(actual, outcome, time.Now())
++		d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, view.Trial, unweighted.Name(), weightedFirst, best.Name(), outcome)
+ 		if raw, err := json.Marshal(d); err == nil {
+ 			log.Debugln("[SmartExternalReward] %s", raw)
+ 		}
+ 	}}
+ 	return selection, true
+ }
++
++// A reusable cached proxy is the native immediate preference for the same cache scope.
++// On a miss, expiry or recheck the native election and its dials did not run.
++func (cacheState smartProxySelectionState) compareRewardSelection(cacheEligible, scopeAdvanced, trial bool, unweighted, weightedFirst, preferred, outcome string) *smartexternal.SelectionComparison {
++	comparison := smartexternal.SelectionComparison{
++		UnweightedFirst: unweighted, WeightedFirst: weightedFirst,
++		RankChanged: unweighted != weightedFirst, PreferredNode: preferred,
++		Trial: trial, CacheScopeAdvanced: scopeAdvanced, NativePreferenceChange: "unknown",
++	}
++	switch {
++	case cacheState.cached == nil:
++		comparison.CacheState = "miss"
++	case !cacheEligible:
++		comparison.CacheState = "ineligible"
++	case cacheState.cacheExpired:
++		comparison.CacheState = "expired"
++	case cacheState.reselect != "":
++		comparison.CacheState = cacheState.reselect
++	default:
++		comparison.CacheState = "reusable"
++	}
++	if cacheState.cached != nil {
++		comparison.CachedNode = cacheState.cached.Proxy
++	}
++	if outcome != "relative_advantage" {
++		comparison.NativePreferenceChange = "not_applicable"
++	} else if comparison.CacheState == "reusable" && !scopeAdvanced {
++		comparison.NativePreferenceChange = "unchanged"
++		if comparison.CachedNode != preferred {
++			comparison.NativePreferenceChange = "changed"
++		}
++	}
++	return &comparison
++}
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+index f1dd45c9..cd9fbbd2 100644
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -124,14 +124,15 @@ func (s *Store) indexRoutes(now time.Time) {
+ }
+ 
+ type Selection struct {
+-	scope      Scope
+-	serviceKey string
+-	CacheScope string
+-	Trial      bool
+-	Request    uint64
+-	Revision   uint64
+-	Entries    map[string]EvaluatedEntry
+-	HasBonus   bool
++	CacheScopeAdvanced bool
++	scope              Scope
++	serviceKey         string
++	CacheScope         string
++	Trial              bool
++	Request            uint64
++	Revision           uint64
++	Entries            map[string]EvaluatedEntry
++	HasBonus           bool
+ }
+ 
+ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection {
+@@ -187,6 +188,7 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 	}
+ 	// A post-withdrawal request cannot inherit a pre-reward native winner.
+ 	if v.HasBonus {
++		v.CacheScopeAdvanced = state.lastRewardRevision != s.snapshot.Revision
+ 		state.lastRewardRevision = s.snapshot.Revision
+ 	}
+ 	v.CacheScope += ":" + strconv.FormatUint(state.lastRewardRevision, 10)
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+index 342d9aed..2a8e2dc0 100644
+--- a/component/smartexternal/store.go
++++ b/component/smartexternal/store.go
+@@ -195,22 +195,23 @@ type Scope struct {
+ 	Chains                                 []string
+ }
+ type Decision struct {
+-	SchemaVersion   int       `json:"schema_version"`
+-	Event           string    `json:"event"`
+-	At              time.Time `json:"at"`
+-	CoreVersion     string    `json:"core_version"`
+-	RuntimeID       string    `json:"runtime_id"`
+-	ConfigurationID string    `json:"configuration_id"`
+-	Revision        uint64    `json:"revision"`
+-	EntryID         string    `json:"entry_id"`
+-	SourceIP        string    `json:"source_ip"`
+-	Destination     string    `json:"destination"`
+-	Network         string    `json:"network"`
+-	Chains          []string  `json:"chains"`
+-	EffectivePoints float64   `json:"effective_points"`
+-	Eligibility     string    `json:"eligibility"`
+-	Applied         bool      `json:"applied"`
+-	WinnerRecheck   string    `json:"winner_recheck"`
++	SelectionComparison *SelectionComparison `json:"selection_comparison,omitempty"`
++	SchemaVersion       int                  `json:"schema_version"`
++	Event               string               `json:"event"`
++	At                  time.Time            `json:"at"`
++	CoreVersion         string               `json:"core_version"`
++	RuntimeID           string               `json:"runtime_id"`
++	ConfigurationID     string               `json:"configuration_id"`
++	Revision            uint64               `json:"revision"`
++	EntryID             string               `json:"entry_id"`
++	SourceIP            string               `json:"source_ip"`
++	Destination         string               `json:"destination"`
++	Network             string               `json:"network"`
++	Chains              []string             `json:"chains"`
++	EffectivePoints     float64              `json:"effective_points"`
++	Eligibility         string               `json:"eligibility"`
++	Applied             bool                 `json:"applied"`
++	WinnerRecheck       string               `json:"winner_recheck"`
+ }
+ 
+ func (s *Store) Observe(scope Scope, now time.Time) *Decision {
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+index 9cfc14b9..8d41ea48 100644
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -97,3 +97,17 @@ func Effective(e Entry, asOf, now time.Time) float64 {
+ func Invalidated(e Entry, r Revocation, now time.Time) bool {
+ 	return e.SourceIP == r.SourceIP && e.Network == r.Network && e.AddressFamily == r.AddressFamily && slices.Contains(e.Hosts, r.Destination) && slices.Contains(e.Chains, r.Node) && slices.Contains(e.Chains, r.Group) && (e.EvidenceStart.Before(r.At) || now.Before(r.Until))
+ }
++
++// SelectionComparison describes one decision using the candidates and cache
++// already inspected for this request. Rankings are pre-dial preferences.
++type SelectionComparison struct {
++	Trial                  bool   `json:"trial"`
++	CacheState             string `json:"cache_state"`
++	CachedNode             string `json:"cached_node,omitempty"`
++	CacheScopeAdvanced     bool   `json:"cache_scope_advanced"`
++	UnweightedFirst        string `json:"unweighted_first"`
++	WeightedFirst          string `json:"weighted_first"`
++	RankChanged            bool   `json:"rank_changed"`
++	PreferredNode          string `json:"preferred_node"`
++	NativePreferenceChange string `json:"native_preference_change"`
++}
