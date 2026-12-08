@@ -136,13 +136,18 @@
     "evidence_directory": ".runtime/direct-clean-001"
   },
   "SC-08": {
-    "behavior": "外部短期帶寬獎勵以 observe 快照接收、到期與撤銷；不改原生權重、候選、winner 或既有流量。",
+    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。",
     "watch_paths": [
+      "adapter/adapter.go",
       "adapter/outboundgroup/smart.go",
       "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_dial.go",
       "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_selection.go",
       "adapter/outboundgroup/smart_udp_observation.go",
       "adapter/provider/provider.go",
+      "component/smartexternal/selection.go",
       "component/smartexternal/store.go",
       "component/smartexternal/wire.go",
       "constant/metadata.go",
@@ -153,8 +158,8 @@
       "tunnel/statistic/traffic_observation.go",
       "tunnel/tunnel.go"
     ],
-    "known_limit": "只接受 observe，未實作倍率合成或生效選路。配置重載／provider 輸入替換建立新觀測世代；同名節點不轉移舊獎勵。完整鏈於 tracker 註冊後可觀察，不能據此聲稱重評了候選；winner_recheck 明示 not_executed_observe_mode。來源 IP 不是永久裝置 ID；GET/PUT 成功不能代替產品外部驗收。 遠端 DNS 無法知道目的地址家族時明示 unknown，僅與相同未知範圍匹配，不推定 IPv4 或 IPv6。",
+    "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。",
     "candidate_disposition": "new",
-    "source_status": "implemented-observe-only"
+    "source_status": "implemented"
   }
 }

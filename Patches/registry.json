@@ -677,5 +677,35 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0034-apply-relative-bandwidth-and-try-exits.patch": {
+    "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
+    "purpose": "對有可比實績的出口套用短期相對優勢，週期試用合資格替代出口，支援地區倍率僅排序。",
+    "contracts": [
+      "SC-08",
+      "SC-05"
+    ],
+    "retire_when": "上游原生支援相同範圍的有界加分、受控試用及到期撤銷，且資料面契約通過。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/adapter.go",
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go",
+      "constant/metadata.go",
+      "tunnel/statistic/traffic_observation.go",
+      "tunnel/tunnel.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a34",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t25"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

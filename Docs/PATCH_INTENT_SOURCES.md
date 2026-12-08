@@ -556,3 +556,10 @@ Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localC
 使用者接受的是上述公式與接入分工；具體 GET／PUT schema、精確 host matcher、CAS revision、配置世代、provider 失效、30 秒發布節奏、撤銷索引與保留原生排名，屬本次實作選擇。`observe` 介面不等於實作生效的權重合成或 winner 重評；兩者保持明確未啟用。原始細節與當次證據保存在本地 `.runtime/external-rewards-20261208` 及 LocalClash 對應驗收目錄，不複製秘密或整批原始日誌進 Git。
 
 T24 首次 VM 正向驗證另外發現 a03 撤銷掛點位於普通採樣，產生假的 confirmed-download-degradation 外部證據；這是本次實作缺陷，並非原生核心確認或使用者出口品質。a04 把掛點收斂至 recordActiveDegradationEvidence 的成功確認分支，保留普通採樣無撤銷、原生白名單確認仍處置的獨立回歸；a02／a03 的原始錯誤觀測保留於驗收證據，不拿來支持品質評分或重寫首次結果。
+
+<a id="t25"></a>
+### T25：相對帶寬參與新連線選路
+
+Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。2026-12-08 22:10:35（Asia/Shanghai）使用者指出只獎勵有流量的出口會排擠未知出口，並要求地區偏好至少縮減八成。22:12:44 回覆「好，同意，按照新設計實現。」[原始修正](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:12362)；[接受設計](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:12392)。
+
+接受的設計以可比下載的相對優勢提供有界加分，每十次符合條件的新請求留一次試用，劣化撤回加分。LocalClash 擁有公式與模板。核心提供帶期限的候選偏好、真實試用、連線序號及選中回執。兩次獨立交付、保守速率區間、相對差公式及確認試用的實作細節由本次實作選定。

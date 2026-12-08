@@ -71,3 +71,76 @@ func TestExternalRewardsOnlyConfirmedAllowlistedDegradationWithdraws(t *testing.
 		t.Fatal("preexisting native video degradation action was lost")
 	}
 }
+
+func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
+	sm := smartexternal.Default
+	sm.ResetConfiguration()
+	defer sm.ResetConfiguration()
+	s := newSmartContract(t)
+	a := &smartHealthProxy{Proxy: contractEchoProxy(t, "native")}
+	b := &smartHealthProxy{Proxy: contractEchoProxy(t, "alternate")}
+	a.alive.Store(true)
+	b.alive.Store(true)
+	s.providerProxies = []C.Proxy{a, b}
+	s.applyPolicyPriority("native:1.05;alternate:1")
+	s.prioritySortOnly = true
+	now := time.Now()
+	id := sm.Identity()
+	m := C.Metadata{NetWork: C.TCP, Type: C.TUN, Host: "service.example", DstPort: 443, SrcIP: netip.MustParseAddr("192.0.2.18"), ObservationConfigurationID: id.ConfigurationID}
+	snap := smartexternal.Snapshot{SchemaVersion: 1, Model: smartexternal.RelativeModel, Mode: "apply", Identity: id, AsOf: now, Revision: 1, Entries: []smartexternal.Entry{{ID: "base", SourceIP: "192.0.2.18", Service: "service.example", Hosts: []string{m.Host}, Network: "tcp", AddressFamily: "unknown", Chains: []string{"native", s.Name()}, EvidenceStart: now, EvidenceAt: now, ExpiresAt: now.Add(smartexternal.Lifetime)}}}
+	if err := sm.Replace(snap, now); err != nil {
+		t.Fatal(err)
+	}
+	ctx := contractContext(t)
+	request := func(want string) {
+		t.Helper()
+		meta := m
+		c, err := s.DialContext(ctx, &meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		deadline, _ := ctx.Deadline()
+		c.SetDeadline(deadline)
+		if c.Chains()[0] != want {
+			t.Fatalf("wire route %v, expected %s", c.Chains(), want)
+		}
+		contractEcho(t, c, "delivered "+want)
+	}
+	b.alive.Store(false)
+	request("native")
+	b.alive.Store(true)
+	for i := 1; i < 9; i++ {
+		request("native")
+	}
+	request("alternate")
+	request("native")
+	proof := snap.Entries[0]
+	proof.ID = "reward"
+	proof.Chains = []string{"alternate", s.Name()}
+	proof.Points = .8
+	proof.RawPoints = .8
+	snap.BaseRevision = 1
+	snap.Revision = 2
+	snap.Entries = append(snap.Entries, proof)
+	if err := sm.Replace(snap, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	request("alternate")
+	sm.Revoke(id, smartexternal.Revocation{SourceIP: m.SrcIP.String(), Destination: m.Host, Group: s.Name(), Node: "alternate", Network: "tcp", AddressFamily: "unknown", At: time.Now(), Until: time.Now().Add(time.Minute)})
+	// Both paths remain healthy. Even if native Smart chooses the same exit,
+	// the next request must run a new election without the withdrawn score.
+	meta := m
+	sel, err := s.prepareDialSelection(ctx, &meta)
+	if err != nil || sel.flight == nil || sel.externalReceipt != nil || len(sel.proxies) != 2 {
+		t.Fatalf("no fresh unboosted competition: %+v, %v", sel, err)
+	}
+	c, err := s.dialSelectedTCP(ctx, &meta, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	deadline, _ := ctx.Deadline()
+	c.SetDeadline(deadline)
+	contractEcho(t, c, "after withdrawal")
+}

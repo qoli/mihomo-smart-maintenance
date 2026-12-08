@@ -1,6 +1,7 @@
 package smartexternal
 
 import (
+	"context"
 	"math"
 	"sync"
 	"testing"
@@ -165,5 +166,50 @@ func TestExternalRewardsUnknownRemoteFamilyDoesNotMatchKnownFamily(t *testing.T)
 	scope.AddressFamily = "unknown"
 	if decision := s.Observe(scope, now); decision == nil || decision.EffectivePoints != 20 {
 		t.Fatalf("actual remote-resolved delivery ignored: %+v", decision)
+	}
+}
+
+func TestExternalRewardsActiveScopeExpiryAndRetryBudget(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	p := rewardFixture(s, now)
+	p.Mode = "apply"
+	p.Model = RelativeModel
+	p.Entries[0].RawPoints = .5
+	p.Entries[0].Points = .5
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	q := Scope{Identity: s.Identity(), SourceIP: "192.0.2.10", Host: "www.figma.com", Network: "tcp", AddressFamily: "ipv4", Chains: []string{"smart", "app"}}
+	for i := 1; i <= 10; i++ {
+		ctx := WithRequest(context.Background())
+		first := s.Selection(ctx, q, now)
+		again := s.Selection(ctx, q, now)
+		if !first.HasBonus || first.Trial != (i == 10) || again.Trial {
+			t.Fatalf("incorrect trial turn %d", i)
+		}
+	}
+	other := q
+	other.Chains = []string{"smart", "another-app"}
+	if view := s.Selection(context.Background(), other, now); view.HasBonus || view.Trial {
+		t.Fatal("another chain inherited reward")
+	}
+	for i := 2; i <= 10; i++ {
+		if v := s.Selection(context.Background(), other, now); v.HasBonus || v.Trial != (i == 10) {
+			t.Fatal("cold scope never explored or inherited proof")
+		}
+	}
+	if v := s.Selection(context.Background(), q, now.Add(Lifetime)); v.HasBonus || v.Trial {
+		t.Fatal("expired preference survived")
+	}
+	p.Mode = "observe"
+	p.Model = Model
+	p.Revision++
+	p.BaseRevision = 1
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	if s.Selection(context.Background(), q, now).HasBonus {
+		t.Fatal("explicit observe still applied")
 	}
 }
