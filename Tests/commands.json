@@ -65,6 +65,10 @@
         "./adapter/outbound",
         "./adapter/outboundgroup",
         "./component/smart",
+        "./component/smartexternal",
+        "./hub/route",
+        "./hub/executor",
+        "./adapter/provider",
         "./common/callback",
         "./common/net",
         "./tunnel/statistic",
@@ -94,6 +98,10 @@
         "./adapter/outbound",
         "./adapter/outboundgroup",
         "./component/smart",
+        "./component/smartexternal",
+        "./hub/route",
+        "./hub/executor",
+        "./adapter/provider",
         "./common/callback",
         "./common/net",
         "./tunnel/statistic",
@@ -153,6 +161,10 @@
         "./adapter/outbound",
         "./adapter/outboundgroup",
         "./component/smart",
+        "./component/smartexternal",
+        "./hub/route",
+        "./hub/executor",
+        "./adapter/provider",
         "./common/callback",
         "./common/net",
         "./tunnel/statistic",
@@ -608,6 +620,48 @@
         "./tunnel/statistic",
         "-run",
         "^TestTrafficObservation",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
+  ],
+  "external-rewards": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./component/smartexternal",
+        "./hub/route",
+        "./tunnel/statistic",
+        "./adapter/provider",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestExternalRewards",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    },
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-tags",
+        "with_gvisor",
+        "./component/smartexternal",
+        "./hub/route",
+        "./tunnel/statistic",
+        "./adapter/provider",
+        "./adapter/outboundgroup",
+        "-run",
+        "^TestExternalRewards",
         "-count=1",
         "-v"
       ],

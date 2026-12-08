@@ -645,5 +645,37 @@
     ],
     "test_suite": "traffic-observation",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0033-observe-expiring-external-rewards.patch": {
+    "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
+    "purpose": "接收 LocalClash 計算的帶期限外部加分快照，僅提供 observe 模式、原子版本回讀、精確來源／host／協定／完整鏈觀測及撤銷紀錄；不寫原生學習權重、不改選路或 winner。",
+    "contracts": [
+      "SC-08",
+      "SC-05"
+    ],
+    "retire_when": "上游提供等價的觀察模式外部加分與 runtime／配置世代、期限及撤銷介面，且跨產品觀測與不改選路契約通過。",
+    "status": "implemented-observe-only",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_udp_observation.go",
+      "adapter/provider/provider.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go",
+      "constant/metadata.go",
+      "hub/executor/executor.go",
+      "hub/route/server.go",
+      "hub/route/smart_external.go",
+      "tunnel/statistic/manager.go",
+      "tunnel/statistic/traffic_observation.go",
+      "tunnel/tunnel.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a33",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t24"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

@@ -543,3 +543,16 @@ Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localC
 Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。2026-12-05 16:38:29（Asia/Shanghai），使用者明確要求 LocalClash 記錄同一裝置、同一服務多條連線的短時間合計速率、峰值和停頓時間，先累積資料、不改選路或權重；Mihomo 日誌不足可補輸出。[原始使用者訊息](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:5245)。
 
 使用者觀察到 Figma 瞬間約 20 MB/s，截圖未保留該瞬間；這是使用者現場觀察，不把截圖中的累計 MB 反推為否定，也不把單次峰值當成應用固定最低需求。已發布的 A31 每流 30 秒窗口／lifetime peak 無法重建同時跨 flow 峰值，且完整 host 可能只剩 wildcard。A32 僅補 raw host／source／common clock 位元組窗口及可辨識漏輸出的 batch，服務分類與外部表由 LocalClash 擁有。約一秒、30 秒封裝及 part 格式為實作選擇，未授權本次公開發布、改權重或額外自動斷線。
+
+<a id="t24"></a>
+### T24：高帶寬正向獎勵的期限與週期寫入（先觀察）
+
+Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。本 repo 擁有必要的核心消費介面，LocalClash 擁有公式、服務分類、增量計算及發布。
+
+- 2026-12-08 13:44:02（Asia/Shanghai），使用者要求依新採集資料設計高帶寬加分的時效性及避免劣化後 winner 黏住，明示先不套用權重或改選路。[原始訊息](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:9726)。
+- 13:56:41 同意先用提出的公式，詢問 Smart 權重的寫入與定時更新。[原始訊息](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:9865)。提案為 LocalClash 合計單窗與同結束時間十窗，2 分鐘半衰期、5 分鐘有效期，核心只消費帶期限加分；說明現有 GET 權重不足、需要核心接入補丁，先以 observe 驗證。
+- 14:02:08 回覆「同意，按照你的開始」，授權依上項接入設計實作。[原始訊息](/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl:9918)。未授權這次公開發布、正式 router 安裝或生效權重。
+
+使用者接受的是上述公式與接入分工；具體 GET／PUT schema、精確 host matcher、CAS revision、配置世代、provider 失效、30 秒發布節奏、撤銷索引與保留原生排名，屬本次實作選擇。`observe` 介面不等於實作生效的權重合成或 winner 重評；兩者保持明確未啟用。原始細節與當次證據保存在本地 `.runtime/external-rewards-20261208` 及 LocalClash 對應驗收目錄，不複製秘密或整批原始日誌進 Git。
+
+T24 首次 VM 正向驗證另外發現 a03 撤銷掛點位於普通採樣，產生假的 confirmed-download-degradation 外部證據；這是本次實作缺陷，並非原生核心確認或使用者出口品質。a04 把掛點收斂至 recordActiveDegradationEvidence 的成功確認分支，保留普通採樣無撤銷、原生白名單確認仍處置的獨立回歸；a02／a03 的原始錯誤觀測保留於驗收證據，不拿來支持品質評分或重寫首次結果。

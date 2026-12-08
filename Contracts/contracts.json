@@ -134,5 +134,27 @@
     "candidate_disposition": "new-user-authorized-behavior",
     "source_status": "implemented",
     "evidence_directory": ".runtime/direct-clean-001"
+  },
+  "SC-08": {
+    "behavior": "外部短期帶寬獎勵以 observe 快照接收、到期與撤銷；不改原生權重、候選、winner 或既有流量。",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_active_monitor.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_udp_observation.go",
+      "adapter/provider/provider.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go",
+      "constant/metadata.go",
+      "hub/executor/executor.go",
+      "hub/route/server.go",
+      "hub/route/smart_external.go",
+      "tunnel/statistic/manager.go",
+      "tunnel/statistic/traffic_observation.go",
+      "tunnel/tunnel.go"
+    ],
+    "known_limit": "只接受 observe，未實作倍率合成或生效選路。配置重載／provider 輸入替換建立新觀測世代；同名節點不轉移舊獎勵。完整鏈於 tracker 註冊後可觀察，不能據此聲稱重評了候選；winner_recheck 明示 not_executed_observe_mode。來源 IP 不是永久裝置 ID；GET/PUT 成功不能代替產品外部驗收。 遠端 DNS 無法知道目的地址家族時明示 unknown，僅與相同未知範圍匹配，不推定 IPv4 或 IPv6。",
+    "candidate_disposition": "new",
+    "source_status": "implemented-observe-only"
   }
 }

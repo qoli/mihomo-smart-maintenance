@@ -1,0 +1,804 @@
+Subject: Observe expiring external bandwidth rewards
+Intent: Docs/PATCH_INTENTS.md#a33
+Decision: Docs/PATCH_INTENT_SOURCES.md#t24
+Contracts: SC-08 SC-05
+
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -279,6 +279,8 @@
+ 	}
+ 	if err != nil {
+ 		if selection.cached != nil && shouldInvalidateSmartDialWinner(ctx, err) {
++			now := time.Now()
++			s.revokeExternalReward(metadata, selection.cached.Proxy, "", "dial-trust-invalidated", now, now)
+ 			target, asn := smartWinnerCacheScope(metadata, selection.asnNumber)
+ 			s.store.DeleteUnwrapResult(s.Name(), s.configName, target, asn, selection.cached)
+ 		}
+diff --git a/adapter/outboundgroup/smart_active_monitor.go b/adapter/outboundgroup/smart_active_monitor.go
+--- a/adapter/outboundgroup/smart_active_monitor.go
++++ b/adapter/outboundgroup/smart_active_monitor.go
+@@ -416,6 +416,7 @@
+ 	s.activeMonitor.evidence[key] = smartDegradationEvidence{observedAt: now, confirmedUntil: now.Add(smartMonitorCooldown)}
+ 	cacheTarget, _ := smartWinnerCacheScope(conn.metadata, "")
+ 	s.store.DeleteUnwrapResult(s.Name(), s.configName, cacheTarget, "", nil)
++	s.revokeExternalReward(conn.metadata, conn.proxyName, conn.metadata.UUID, "confirmed-download-degradation", now, now.Add(smartMonitorCooldown))
+ 	return true
+ }
+ 
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -0,0 +1,35 @@
++package outboundgroup
++
++import (
++	"time"
++
++	"github.com/metacubex/mihomo/component/smartexternal"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// A request's config epoch was captured before matching. Old requests cannot
++// withdraw rewards from a replacement configuration. This only records advice.
++func (s *Smart) revokeExternalReward(metadata *C.Metadata, node, flow, reason string, at, until time.Time) {
++	if metadata == nil {
++		return
++	}
++	identity := smartexternal.Default.Identity()
++	if metadata.ObservationConfigurationID != identity.ConfigurationID {
++		return
++	}
++	host := metadata.Host
++	if host == "" && metadata.DstIP.IsValid() {
++		host = metadata.DstIP.Unmap().String()
++	}
++	if !metadata.SrcIP.IsValid() || host == "" {
++		return
++	}
++	family := "unknown"
++	if metadata.DstIP.IsValid() {
++		family = "ipv6"
++	}
++	if metadata.DstIP.Unmap().Is4() {
++		family = "ipv4"
++	}
++	smartexternal.Default.Revoke(identity, smartexternal.Revocation{SourceIP: metadata.SrcIP.Unmap().String(), AddressFamily: family, Destination: host, Network: metadata.NetWork.String(), Group: s.Name(), Node: node, At: at, Until: until, Reason: reason, FlowID: flow})
++}
+diff --git a/adapter/outboundgroup/smart_udp_observation.go b/adapter/outboundgroup/smart_udp_observation.go
+--- a/adapter/outboundgroup/smart_udp_observation.go
++++ b/adapter/outboundgroup/smart_udp_observation.go
+@@ -8,6 +8,7 @@
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/utils"
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/log"
+ 	"github.com/metacubex/mihomo/tunnel/statistic"
+@@ -20,6 +21,8 @@
+ 	At              string `json:"at"`
+ 	Event           string `json:"event"`
+ 	CoreVersion     string `json:"core_version"`
++	RuntimeID       string `json:"runtime_id,omitempty"`
++	ConfigurationID string `json:"configuration_id,omitempty"`
+ 	FlowID          string `json:"flow_id"`
+ 	Group           string `json:"group"`
+ 	Node            string `json:"node"`
+@@ -40,10 +43,12 @@
+ }
+ 
+ type smartUDPObservation struct {
++	metadata    *C.Metadata
+ 	base        smartUDPObservationEvent
+ 	started     time.Time
+ 	now         func() time.Time
+ 	mu          sync.Mutex
++	rewardMu    sync.Mutex
+ 	firstWrite  time.Time
+ 	written     atomic.Bool
+ 	replied     atomic.Bool
+@@ -57,6 +62,9 @@
+ func newSmartUDPObservation(group, node string, metadata *C.Metadata, sink func(smartUDPObservationEvent)) *smartUDPObservation {
+ 	base := smartUDPObservationEvent{SchemaVersion: 1, CoreVersion: C.Version, FlowID: utils.NewUUIDV4().String(), Group: group, Node: node,
+ 		Target: metadata.SmartTarget, Destination: metadata.WildcardTarget, Network: "udp", AddressFamily: "unknown", SourcePort: metadata.SrcPort, DestinationPort: metadata.DstPort, Inbound: metadata.Type.String()}
++	identity := smartexternal.Default.Identity()
++	base.RuntimeID = identity.RuntimeID
++	base.ConfigurationID = metadata.ObservationConfigurationID
+ 	if metadata.SrcIP.IsValid() {
+ 		base.SourceIP = metadata.SrcIP.String()
+ 	}
+@@ -82,7 +90,7 @@
+ 			}
+ 		}
+ 	}
+-	o := &smartUDPObservation{base: base, started: time.Now(), sink: sink, now: time.Now}
++	o := &smartUDPObservation{metadata: metadata.Clone(), base: base, started: time.Now(), sink: sink, now: time.Now}
+ 	o.emit("association_opened", o.started, nil, nil, "", "")
+ 	return o
+ }
+@@ -118,7 +126,14 @@
+ }
+ 
+ func (o *smartUDPObservation) reply(at time.Time, n int) {
+-	o.replyOnce.Do(func() { v := int64(n); o.emit("first_reply", at, nil, &v, "", ""); o.replied.Store(true) })
++	o.replyOnce.Do(func() {
++		o.rewardMu.Lock()
++		defer o.rewardMu.Unlock()
++		smartexternal.Default.Release(smartexternal.Identity{RuntimeID: o.base.RuntimeID, ConfigurationID: o.base.ConfigurationID, CoreVersion: o.base.CoreVersion}, o.base.FlowID, at)
++		v := int64(n)
++		o.emit("first_reply", at, nil, &v, "", "")
++		o.replied.Store(true)
++	})
+ }
+ 
+ func (o *smartUDPObservation) noReply(at time.Time, signal smartMonitorSignal) {
+@@ -126,8 +141,23 @@
+ 		return
+ 	}
+ 	o.noReplyOnce.Do(func() {
++		o.rewardMu.Lock()
++		defer o.rewardMu.Unlock()
+ 		upload, download := signal.uploadBytes, int64(0)
+ 		o.emit("no_reply", at, &upload, &download, signal.duration.String(), "no_response_at_observation_threshold")
++		m := o.metadata
++		if m != nil && m.SrcIP.IsValid() && (m.Host != "" || m.DstIP.IsValid()) {
++			host := m.Host
++			if host == "" {
++				host = m.DstIP.Unmap().String()
++			}
++			identity := smartexternal.Identity{RuntimeID: o.base.RuntimeID, ConfigurationID: o.base.ConfigurationID, CoreVersion: o.base.CoreVersion}
++			until := at.Add(smartMonitorCooldown)
++			if o.replied.Load() {
++				until = at
++			}
++			smartexternal.Default.Revoke(identity, smartexternal.Revocation{SourceIP: m.SrcIP.Unmap().String(), AddressFamily: o.base.AddressFamily, Destination: host, Network: "udp", Group: o.base.Group, Node: o.base.Node, At: at, Until: until, Reason: "no_reply_threshold", FlowID: o.base.FlowID})
++		}
+ 	})
+ }
+ 
+diff --git a/adapter/provider/provider.go b/adapter/provider/provider.go
+--- a/adapter/provider/provider.go
++++ b/adapter/provider/provider.go
+@@ -16,6 +16,7 @@
+ 	"github.com/metacubex/mihomo/component/age"
+ 	"github.com/metacubex/mihomo/component/profile/cachefile"
+ 	"github.com/metacubex/mihomo/component/resource"
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	P "github.com/metacubex/mihomo/constant/provider"
+ 	"github.com/metacubex/mihomo/tunnel/statistic"
+@@ -103,6 +104,9 @@
+ func (bp *baseProvider) setProxies(proxies []C.Proxy) {
+ 	bp.mutex.Lock()
+ 	defer bp.mutex.Unlock()
++	// A provider payload can replace a same-named endpoint without a YAML reload.
++	// Retire only external advice; native selection and health stay unchanged.
++	smartexternal.Default.ResetConfiguration()
+ 	bp.proxies = proxies
+ 	bp.version += 1
+ 	bp.healthCheck.setProxies(proxies)
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+new file mode 100644
+--- /dev/null
++++ b/component/smartexternal/store.go
+@@ -0,0 +1,232 @@
++package smartexternal
++
++import (
++	"encoding/json"
++	"errors"
++	"fmt"
++	"math"
++	"net/netip"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/common/utils"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/log"
++	"golang.org/x/exp/slices"
++)
++
++var Default = NewStore()
++
++// The only supported mode is observe. Nothing in this module writes learned
++// weights, changes candidate order, deletes a winner or closes a connection.
++type Store struct {
++	mu          sync.Mutex
++	identity    Identity
++	snapshot    Snapshot
++	revocations []Revocation
++	observed    uint64
++}
++
++func NewStore() *Store {
++	return &Store{identity: Identity{RuntimeID: utils.NewUUIDV4().String(), ConfigurationID: utils.NewUUIDV4().String(), CoreVersion: C.Version}}
++}
++func (s *Store) Identity() Identity { s.mu.Lock(); defer s.mu.Unlock(); return s.identity }
++func (s *Store) ResetConfiguration() {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.identity.ConfigurationID = utils.NewUUIDV4().String()
++	s.snapshot = Snapshot{}
++	s.revocations = nil
++	s.observed = 0
++}
++
++func (s *Store) Replace(in Snapshot, now time.Time) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if in.SchemaVersion != SchemaVersion || in.Model != Model || in.Mode != "observe" {
++		return errors.New("only schema 1 observation-mode external rewards are supported")
++	}
++	if in.Identity != s.identity {
++		return errors.New("external reward runtime or configuration identity changed")
++	}
++	if in.BaseRevision != s.snapshot.Revision || in.Revision != in.BaseRevision+1 {
++		return errors.New("external reward revision conflict")
++	}
++	if in.AsOf.IsZero() || in.AsOf.After(now) {
++		return errors.New("external reward calculation time is missing or in the future")
++	}
++	ids := map[string]bool{}
++	scopes := map[string]bool{}
++	for _, e := range in.Entries {
++		ip, err := netip.ParseAddr(e.SourceIP)
++		if err != nil || ip.Unmap().String() != e.SourceIP || e.ID == "" || e.Service == "" || len(e.Hosts) != 1 || len(e.Chains) == 0 || e.Network != "tcp" && e.Network != "udp" || e.AddressFamily != "ipv4" && e.AddressFamily != "ipv6" && e.AddressFamily != "unknown" {
++			return errors.New("external reward lacks an exact source, target, protocol, address family or full chain")
++		}
++		if e.Hosts[0] == "" || strings.ContainsAny(e.Hosts[0], "/*? []") {
++			return errors.New("external reward requires one exact observed host")
++		}
++		for _, hop := range e.Chains {
++			if hop == "" || strings.EqualFold(hop, "DIRECT") || strings.EqualFold(hop, "REJECT") {
++				return errors.New("direct or incomplete chains cannot receive Smart proxy rewards")
++			}
++		}
++		scope, _ := json.Marshal([]any{e.SourceIP, e.Network, e.AddressFamily, e.Chains, e.Hosts})
++		if ids[e.ID] || scopes[string(scope)] {
++			return errors.New("duplicate external reward identity or request scope")
++		}
++		ids[e.ID] = true
++		scopes[string(scope)] = true
++		if e.EvidenceStart.IsZero() || e.EvidenceAt.Before(e.EvidenceStart) || e.EvidenceAt.After(in.AsOf) || !e.ExpiresAt.Equal(e.EvidenceAt.Add(Lifetime)) {
++			return errors.New("external reward proof times or expiry are inconsistent")
++		}
++		if !finite(e.Points) || !finite(e.RawPoints) || !finite(e.BurstRate) || e.Points < 0 || e.RawPoints < 0 || e.BurstRate < 0 || e.SustainedRate != nil && (!finite(*e.SustainedRate) || *e.SustainedRate < 0) {
++			return errors.New("external reward values must be finite nonnegative numbers")
++		}
++		want := e.RawPoints * math.Exp2(-in.AsOf.Sub(e.EvidenceAt).Seconds()/HalfLife.Seconds())
++		if math.Abs(e.Points-want) > math.Max(1, want)*1e-12 {
++			return fmt.Errorf("external reward points do not match declared evidence age")
++		}
++	}
++	// Own the immutable snapshot: HTTP input and test callers cannot mutate it.
++	data, err := json.Marshal(in)
++	if err != nil {
++		return err
++	}
++	var owned Snapshot
++	if err = json.Unmarshal(data, &owned); err != nil {
++		return err
++	}
++	s.snapshot = owned
++	return nil
++}
++func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
++
++func (s *Store) evaluate(e Entry, now time.Time) EvaluatedEntry {
++	out := EvaluatedEntry{Entry: e, Eligibility: "eligible", EffectivePoints: Effective(e, s.snapshot.AsOf, now)}
++	if now.Before(s.snapshot.AsOf) {
++		out.Eligibility = "clock_unknown"
++	} else if !now.Before(e.ExpiresAt) {
++		out.Eligibility = "expired"
++	}
++	for _, r := range s.revocations {
++		if Invalidated(e, r, now) {
++			out.Eligibility = "awaiting_revalidation"
++			out.EffectivePoints = 0
++		}
++	}
++	return out
++}
++func (s *Store) prune(now time.Time) {
++	kept := s.revocations[:0]
++	for _, r := range s.revocations {
++		if now.Before(r.At.Add(Lifetime)) || now.Before(r.Until) {
++			kept = append(kept, r)
++		}
++	}
++	s.revocations = kept
++}
++func (s *Store) Status(now time.Time) Status {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.prune(now)
++	out := Status{SchemaVersion: SchemaVersion, Model: Model, Mode: "observe", Identity: s.identity, Revision: s.snapshot.Revision, AsOf: s.snapshot.AsOf, EvaluatedAt: now, Entries: []EvaluatedEntry{}, Revocations: append([]Revocation{}, s.revocations...), ObservedMatches: s.observed}
++	for _, e := range s.snapshot.Entries {
++		out.Entries = append(out.Entries, s.evaluate(e, now))
++	}
++	// A returned value must not expose the immutable snapshot's slice storage.
++	raw, _ := json.Marshal(out)
++	var owned Status
++	_ = json.Unmarshal(raw, &owned)
++	return owned
++}
++func (s *Store) Revoke(identity Identity, r Revocation) {
++	if r.SourceIP == "" || r.Destination == "" || r.Group == "" || r.Node == "" || r.At.IsZero() {
++		return
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if identity != s.identity {
++		return
++	}
++	s.prune(r.At)
++	for i, old := range s.revocations {
++		if old.FlowID == r.FlowID && old.SourceIP == r.SourceIP && old.Destination == r.Destination && old.Group == r.Group && old.Node == r.Node && old.Network == r.Network && old.AddressFamily == r.AddressFamily {
++			if !r.At.Before(old.At) {
++				s.revocations[i] = r
++				emitRevocation(s.identity, r, "external_reward_revoked", r.At)
++			}
++			return
++		}
++	}
++	s.revocations = append(s.revocations, r)
++	emitRevocation(s.identity, r, "external_reward_revoked", r.At)
++}
++func (s *Store) Release(identity Identity, flowID string, now time.Time) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if identity != s.identity || flowID == "" {
++		return
++	}
++	for i := range s.revocations {
++		if s.revocations[i].FlowID == flowID {
++			s.revocations[i].Until = now
++			emitRevocation(s.identity, s.revocations[i], "external_reward_revalidated", now)
++		}
++	}
++}
++
++type Scope struct {
++	Identity
++	SourceIP, Host, Network, AddressFamily string
++	Chains                                 []string
++}
++type Decision struct {
++	SchemaVersion   int       `json:"schema_version"`
++	Event           string    `json:"event"`
++	At              time.Time `json:"at"`
++	CoreVersion     string    `json:"core_version"`
++	RuntimeID       string    `json:"runtime_id"`
++	ConfigurationID string    `json:"configuration_id"`
++	Revision        uint64    `json:"revision"`
++	EntryID         string    `json:"entry_id"`
++	SourceIP        string    `json:"source_ip"`
++	Destination     string    `json:"destination"`
++	Network         string    `json:"network"`
++	Chains          []string  `json:"chains"`
++	EffectivePoints float64   `json:"effective_points"`
++	Eligibility     string    `json:"eligibility"`
++	Applied         bool      `json:"applied"`
++	WinnerRecheck   string    `json:"winner_recheck"`
++}
++
++func (s *Store) Observe(scope Scope, now time.Time) *Decision {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if scope.Identity != s.identity {
++		return nil
++	}
++	for _, e := range s.snapshot.Entries {
++		if e.SourceIP != scope.SourceIP || e.Network != scope.Network || e.AddressFamily != scope.AddressFamily || !slices.Equal(e.Chains, scope.Chains) || !slices.Contains(e.Hosts, scope.Host) {
++			continue
++		}
++		v := s.evaluate(e, now)
++		s.observed++
++		return &Decision{SchemaVersion: 1, Event: "external_reward_observed", At: now, CoreVersion: s.identity.CoreVersion, RuntimeID: s.identity.RuntimeID, ConfigurationID: s.identity.ConfigurationID, Revision: s.snapshot.Revision, EntryID: e.ID, SourceIP: scope.SourceIP, Destination: scope.Host, Network: scope.Network, Chains: append([]string{}, scope.Chains...), EffectivePoints: v.EffectivePoints, Eligibility: v.Eligibility, WinnerRecheck: "not_executed_observe_mode"}
++	}
++	return nil
++}
++
++func emitRevocation(identity Identity, r Revocation, event string, now time.Time) {
++	wire := struct {
++		Identity
++		SchemaVersion int        `json:"schema_version"`
++		Event         string     `json:"event"`
++		At            time.Time  `json:"at"`
++		Applied       bool       `json:"applied"`
++		Revocation    Revocation `json:"revocation"`
++	}{Identity: identity, SchemaVersion: 1, Event: event, At: now, Revocation: r}
++	if data, err := json.Marshal(wire); err == nil {
++		log.Debugln("[SmartExternalReward] %s", data)
++	}
++}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+new file mode 100644
+--- /dev/null
++++ b/component/smartexternal/wire.go
+@@ -0,0 +1,98 @@
++// Package smartexternal defines the observation-only controller contract.
++// It cannot enable routing changes or overwrite Smart's learned weights.
++package smartexternal
++
++import (
++	"math"
++	"time"
++
++	"golang.org/x/exp/slices"
++)
++
++const SchemaVersion = 1
++const Model = "positive_bandwidth_v2"
++const HalfLife = 2 * time.Minute
++const Lifetime = 5 * time.Minute
++const Path = "/smart/external-rewards"
++
++type Identity struct {
++	RuntimeID       string `json:"runtime_id"`
++	ConfigurationID string `json:"configuration_id"`
++	CoreVersion     string `json:"core_version"`
++}
++
++type Entry struct {
++	ID               string    `json:"id"`
++	SourceIP         string    `json:"source_ip"`
++	Service          string    `json:"service"`
++	ServiceMapSHA256 string    `json:"service_map_sha256,omitempty"`
++	Network          string    `json:"network"`
++	AddressFamily    string    `json:"address_family"`
++	Chains           []string  `json:"chains"`
++	Hosts            []string  `json:"hosts"`
++	Points           float64   `json:"points_as_of"`
++	RawPoints        float64   `json:"raw_points"`
++	BurstRate        float64   `json:"burst_mb_per_second"`
++	SustainedRate    *float64  `json:"sustained_mb_per_second"`
++	EvidenceStart    time.Time `json:"evidence_start"`
++	EvidenceAt       time.Time `json:"evidence_at"`
++	ExpiresAt        time.Time `json:"expires_at"`
++	EventIDs         []string  `json:"event_ids"`
++}
++
++type Revocation struct {
++	SourceIP      string    `json:"source_ip"`
++	AddressFamily string    `json:"address_family"`
++	Destination   string    `json:"destination"`
++	Network       string    `json:"network"`
++	Group         string    `json:"group"`
++	Node          string    `json:"node"`
++	At            time.Time `json:"at"`
++	Until         time.Time `json:"until"`
++	Reason        string    `json:"reason"`
++	FlowID        string    `json:"flow_id,omitempty"`
++}
++
++type Snapshot struct {
++	SchemaVersion int    `json:"schema_version"`
++	Model         string `json:"model"`
++	Mode          string `json:"mode"`
++	Identity
++	Revision     uint64    `json:"revision"`
++	BaseRevision uint64    `json:"base_revision"`
++	AsOf         time.Time `json:"as_of"`
++	Entries      []Entry   `json:"entries"`
++}
++
++type EvaluatedEntry struct {
++	Entry
++	EffectivePoints float64 `json:"effective_points"`
++	Eligibility     string  `json:"eligibility"`
++}
++
++type Status struct {
++	SchemaVersion int    `json:"schema_version"`
++	Model         string `json:"model"`
++	Mode          string `json:"mode"`
++	Applied       bool   `json:"applied"`
++	Identity
++	Revision        uint64           `json:"revision"`
++	AsOf            time.Time        `json:"as_of"`
++	EvaluatedAt     time.Time        `json:"evaluated_at"`
++	Entries         []EvaluatedEntry `json:"entries"`
++	Revocations     []Revocation     `json:"revocations"`
++	ObservedMatches uint64           `json:"observed_matches"`
++}
++
++func Effective(e Entry, asOf, now time.Time) float64 {
++	if now.Before(asOf) || !now.Before(e.ExpiresAt) {
++		return 0
++	}
++	return e.Points * math.Exp2(-now.Sub(asOf).Seconds()/HalfLife.Seconds())
++}
++
++// Invalidated matches only an exact known request scope. Earlier proof cannot
++// regain its bonus merely because a hold elapsed or a late reply arrived.
++func Invalidated(e Entry, r Revocation, now time.Time) bool {
++	return e.SourceIP == r.SourceIP && e.Network == r.Network && e.AddressFamily == r.AddressFamily && slices.Contains(e.Hosts, r.Destination) && slices.Contains(e.Chains, r.Node) && slices.Contains(e.Chains, r.Group) && (e.EvidenceStart.Before(r.At) || now.Before(r.Until))
++}
+diff --git a/constant/metadata.go b/constant/metadata.go
+--- a/constant/metadata.go
++++ b/constant/metadata.go
+@@ -188,36 +188,37 @@
+ 
+ // Metadata is used to store connection address
+ type Metadata struct {
+-	NetWork        NetWork    `json:"network"`
+-	Type           Type       `json:"type"`
+-	SrcIP          netip.Addr `json:"sourceIP"`
+-	DstIP          netip.Addr `json:"destinationIP"`
+-	SrcGeoIP       []string   `json:"sourceGeoIP"`      // can be nil if never queried, empty slice if got no result
+-	DstGeoIP       []string   `json:"destinationGeoIP"` // can be nil if never queried, empty slice if got no result
+-	SrcIPASN       string     `json:"sourceIPASN"`
+-	DstIPASN       string     `json:"destinationIPASN"`
+-	SrcPort        uint16     `json:"sourcePort,string"`      // `,string` is used to compatible with old version json output
+-	DstPort        uint16     `json:"destinationPort,string"` // `,string` is used to compatible with old version json output
+-	InIP           netip.Addr `json:"inboundIP"`
+-	InPort         uint16     `json:"inboundPort,string"` // `,string` is used to compatible with old version json output
+-	InName         string     `json:"inboundName"`
+-	InUser         string     `json:"inboundUser"`
+-	RematchName    string     `json:"rematchName"`
+-	Host           string     `json:"host"`
+-	DNSMode        DNSMode    `json:"dnsMode"`
+-	Uid            uint32     `json:"uid"`
+-	Process        string     `json:"process"`
+-	ProcessPath    string     `json:"processPath"`
+-	SpecialProxy   string     `json:"specialProxy"`
+-	SpecialRules   string     `json:"specialRules"`
+-	RemoteDst      string     `json:"remoteDestination"`
+-	DSCP           uint8      `json:"dscp"`
+-	UUID           string     `json:"id,omitempty"`   // ID is used to identify the connection for smart
+-	SmartBlock     string     `json:"smartBlock"`     // SmartBlock indicates if the node selected by smart group should be blocked for this connection
+-	SmartTarget    string     `json:"smartTarget"`    // SmartTarget indicates the target domain/ip for smart group node selection
+-	WildcardTarget string     `json:"wildcardTarget"` // WildcardTarget caches GetEffectiveTarget result
+-	ExitGeoIP      string     `json:"exitGeoIP"`      // ExitGeoIP is the region the node chosen by the smart group really lands in
+-	ExitIPASN      string     `json:"exitIPASN"`      // ExitIPASN is the network the node chosen by the smart group runs on
++	ObservationConfigurationID string     `json:"-"`
++	NetWork                    NetWork    `json:"network"`
++	Type                       Type       `json:"type"`
++	SrcIP                      netip.Addr `json:"sourceIP"`
++	DstIP                      netip.Addr `json:"destinationIP"`
++	SrcGeoIP                   []string   `json:"sourceGeoIP"`      // can be nil if never queried, empty slice if got no result
++	DstGeoIP                   []string   `json:"destinationGeoIP"` // can be nil if never queried, empty slice if got no result
++	SrcIPASN                   string     `json:"sourceIPASN"`
++	DstIPASN                   string     `json:"destinationIPASN"`
++	SrcPort                    uint16     `json:"sourcePort,string"`      // `,string` is used to compatible with old version json output
++	DstPort                    uint16     `json:"destinationPort,string"` // `,string` is used to compatible with old version json output
++	InIP                       netip.Addr `json:"inboundIP"`
++	InPort                     uint16     `json:"inboundPort,string"` // `,string` is used to compatible with old version json output
++	InName                     string     `json:"inboundName"`
++	InUser                     string     `json:"inboundUser"`
++	RematchName                string     `json:"rematchName"`
++	Host                       string     `json:"host"`
++	DNSMode                    DNSMode    `json:"dnsMode"`
++	Uid                        uint32     `json:"uid"`
++	Process                    string     `json:"process"`
++	ProcessPath                string     `json:"processPath"`
++	SpecialProxy               string     `json:"specialProxy"`
++	SpecialRules               string     `json:"specialRules"`
++	RemoteDst                  string     `json:"remoteDestination"`
++	DSCP                       uint8      `json:"dscp"`
++	UUID                       string     `json:"id,omitempty"`   // ID is used to identify the connection for smart
++	SmartBlock                 string     `json:"smartBlock"`     // SmartBlock indicates if the node selected by smart group should be blocked for this connection
++	SmartTarget                string     `json:"smartTarget"`    // SmartTarget indicates the target domain/ip for smart group node selection
++	WildcardTarget             string     `json:"wildcardTarget"` // WildcardTarget caches GetEffectiveTarget result
++	ExitGeoIP                  string     `json:"exitGeoIP"`      // ExitGeoIP is the region the node chosen by the smart group really lands in
++	ExitIPASN                  string     `json:"exitIPASN"`      // ExitIPASN is the network the node chosen by the smart group runs on
+ 
+ 	RawSrcAddr net.Addr `json:"-"`
+ 	RawDstAddr net.Addr `json:"-"`
+diff --git a/hub/executor/executor.go b/hub/executor/executor.go
+--- a/hub/executor/executor.go
++++ b/hub/executor/executor.go
+@@ -26,6 +26,7 @@
+ 	"github.com/metacubex/mihomo/component/resolver"
+ 	"github.com/metacubex/mihomo/component/resource"
+ 	"github.com/metacubex/mihomo/component/smart/lightgbm"
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	"github.com/metacubex/mihomo/component/sniffer"
+ 	"github.com/metacubex/mihomo/component/trie"
+ 	"github.com/metacubex/mihomo/component/updater"
+@@ -88,6 +89,7 @@
+ 	log.SetLevel(cfg.General.LogLevel)
+ 
+ 	tunnel.OnSuspend()
++	smartexternal.Default.ResetConfiguration()
+ 
+ 	ca.ResetCertificate()
+ 	for _, c := range cfg.TLS.CustomTrustCert {
+diff --git a/hub/route/server.go b/hub/route/server.go
+--- a/hub/route/server.go
++++ b/hub/route/server.go
+@@ -128,6 +128,7 @@
+ 		r.Mount("/configs", configRouter())
+ 		r.Mount("/proxies", proxyRouter())
+ 		r.Mount("/group", groupRouter())
++		r.Mount("/smart", smartExternalRouter())
+ 		r.Mount("/rules", ruleRouter())
+ 		r.Mount("/connections", connectionRouter())
+ 		r.Mount("/providers/proxies", proxyProviderRouter())
+diff --git a/hub/route/smart_external.go b/hub/route/smart_external.go
+new file mode 100644
+--- /dev/null
++++ b/hub/route/smart_external.go
+@@ -0,0 +1,47 @@
++package route
++
++import (
++	"encoding/json"
++	"io"
++	"time"
++
++	"github.com/metacubex/chi"
++	"github.com/metacubex/chi/render"
++	"github.com/metacubex/http"
++	"github.com/metacubex/mihomo/component/smartexternal"
++)
++
++func smartExternalRouter() http.Handler {
++	r := chi.NewRouter()
++	r.Get("/external-rewards", func(w http.ResponseWriter, r *http.Request) {
++		status := smartexternal.Default.Status(time.Now())
++		if r.URL.Query().Get("summary") == "true" {
++			status.Entries = nil
++		}
++		render.JSON(w, r, status)
++	})
++	r.Put("/external-rewards", func(w http.ResponseWriter, r *http.Request) {
++		var snapshot smartexternal.Snapshot
++		decoder := json.NewDecoder(r.Body)
++		decoder.DisallowUnknownFields()
++		if err := decoder.Decode(&snapshot); err != nil {
++			render.Status(r, http.StatusBadRequest)
++			render.JSON(w, r, render.M{"error": "invalid external reward snapshot"})
++			return
++		}
++		if err := decoder.Decode(new(any)); err != io.EOF {
++			render.Status(r, http.StatusBadRequest)
++			render.JSON(w, r, render.M{"error": "external reward request must contain one snapshot"})
++			return
++		}
++		if err := smartexternal.Default.Replace(snapshot, time.Now()); err != nil {
++			render.Status(r, http.StatusConflict)
++			render.JSON(w, r, render.M{"error": err.Error()})
++			return
++		}
++		status := smartexternal.Default.Status(time.Now())
++		status.Entries = nil
++		render.JSON(w, r, status)
++	})
++	return r
++}
+diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
+--- a/tunnel/statistic/manager.go
++++ b/tunnel/statistic/manager.go
+@@ -14,7 +14,7 @@
+ 
+ func init() {
+ 	DefaultManager = &Manager{
+-		trafficObservation: newTrafficObservation(time.Now()),
++		trafficObservation: newManagerTrafficObservation(time.Now()),
+ 		uploadTemp:         atomic.NewInt64(0),
+ 		downloadTemp:       atomic.NewInt64(0),
+ 		uploadBlip:         atomic.NewInt64(0),
+diff --git a/tunnel/statistic/traffic_observation.go b/tunnel/statistic/traffic_observation.go
+--- a/tunnel/statistic/traffic_observation.go
++++ b/tunnel/statistic/traffic_observation.go
+@@ -6,6 +6,7 @@
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/utils"
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/log"
+ )
+@@ -26,12 +27,13 @@
+ }
+ 
+ type trafficObservationPart struct {
+-	RuntimeID     string                     `json:"runtime_id"`
+-	BatchSequence uint64                     `json:"batch_sequence"`
+-	PartIndex     uint64                     `json:"part_index"`
+-	PartCount     uint64                     `json:"part_count"`
+-	Chains        []string                   `json:"chains,omitempty"`
+-	Windows       []trafficObservationWindow `json:"windows"`
++	ConfigurationID string                     `json:"configuration_id,omitempty"`
++	RuntimeID       string                     `json:"runtime_id"`
++	BatchSequence   uint64                     `json:"batch_sequence"`
++	PartIndex       uint64                     `json:"part_index"`
++	PartCount       uint64                     `json:"part_count"`
++	Chains          []string                   `json:"chains,omitempty"`
++	Windows         []trafficObservationWindow `json:"windows"`
+ }
+ 
+ type trafficObservationEvent struct {
+@@ -39,6 +41,7 @@
+ 	Event         string                 `json:"event"`
+ 	At            string                 `json:"at"`
+ 	CoreVersion   string                 `json:"core_version"`
++	AddressFamily string                 `json:"address_family,omitempty"`
+ 	SourceIP      string                 `json:"source_ip,omitempty"`
+ 	Destination   string                 `json:"destination,omitempty"`
+ 	Network       string                 `json:"network,omitempty"`
+@@ -82,7 +85,7 @@
+ 	if m == nil || m.Type == C.INNER || m.NetWork != C.TCP && m.NetWork != C.UDP {
+ 		return
+ 	}
+-	e := trafficObservationEvent{SchemaVersion: 1, Event: "traffic_sample", CoreVersion: C.Version, Destination: m.Host, Network: m.NetWork.String()}
++	e := trafficObservationEvent{SchemaVersion: 1, Event: "traffic_sample", CoreVersion: C.Version, Destination: m.Host, Network: m.NetWork.String(), AddressFamily: "unknown"}
+ 	if m.SrcIP.IsValid() {
+ 		e.SourceIP = m.SrcIP.Unmap().String()
+ 	}
+@@ -90,7 +93,15 @@
+ 		e.Destination = m.DstIP.Unmap().String()
+ 	}
+ 	e.Traffic.Chains = append([]string(nil), info.Chain...)
+-	identity, _ := json.Marshal([]any{e.SourceIP, e.Destination, e.Network, e.Traffic.Chains})
++	e.Traffic.ConfigurationID = m.ObservationConfigurationID
++	if m.DstIP.IsValid() {
++		if m.DstIP.Unmap().Is4() {
++			e.AddressFamily = "ipv4"
++		} else {
++			e.AddressFamily = "ipv6"
++		}
++	}
++	identity, _ := json.Marshal([]any{e.SourceIP, e.Destination, e.Network, e.AddressFamily, e.Traffic.ConfigurationID, e.Traffic.Chains})
+ 	key := string(identity)
+ 	if o.cells[key] == nil {
+ 		o.cells[key] = &trafficObservationCell{event: e}
+@@ -200,5 +211,23 @@
+ 	// No logging or disk I/O while a relay is joining or leaving the sampler.
+ 	for _, e := range events {
+ 		o.sink(e)
+-	}
+-}
++		// The full registered chain is now known. Observe only; no routing
++		// candidate, winner cache or learned weight is changed.
++		identity := smartexternal.Default.Identity()
++		if e.Traffic.ConfigurationID != identity.ConfigurationID {
++			continue
++		}
++		decision := smartexternal.Default.Observe(smartexternal.Scope{Identity: identity, SourceIP: e.SourceIP, Host: e.Destination, Network: e.Network, AddressFamily: e.AddressFamily, Chains: e.Traffic.Chains}, now)
++		if decision != nil {
++			if data, err := json.Marshal(decision); err == nil {
++				log.Debugln("[SmartExternalReward] %s", data)
++			}
++		}
++	}
++}
++
++func newManagerTrafficObservation(now time.Time) *trafficObservation {
++	o := newTrafficObservation(now)
++	o.runtimeID = smartexternal.Default.Identity().RuntimeID
++	return o
++}
+diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -22,6 +22,7 @@
+ 	"github.com/metacubex/mihomo/component/proxydialer"
+ 	"github.com/metacubex/mihomo/component/resolver"
+ 	"github.com/metacubex/mihomo/component/slowdown"
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	"github.com/metacubex/mihomo/component/sniffer"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/constant/features"
+@@ -434,6 +435,7 @@
+ 	}
+ 
+ 	metadata := packet.Metadata()
++	metadata.ObservationConfigurationID = smartexternal.Default.Identity().ConfigurationID
+ 	if !metadata.Valid() {
+ 		packet.Drop()
+ 		log.Warnln("[Metadata] not valid: %#v", metadata)
+@@ -523,6 +525,7 @@
+ 	}(connCtx.Conn())
+ 
+ 	metadata := connCtx.Metadata()
++	metadata.ObservationConfigurationID = smartexternal.Default.Identity().ConfigurationID
+ 	if !metadata.Valid() {
+ 		log.Warnln("[Metadata] not valid: %#v", metadata)
+ 		return

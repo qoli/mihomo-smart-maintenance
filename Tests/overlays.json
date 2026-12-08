@@ -144,5 +144,21 @@
   {
     "source": "Tests/Contracts/tunnel/statistic/traffic_observation_test.go",
     "destination": "tunnel/statistic/traffic_observation_test.go"
+  },
+  {
+    "source": "Tests/Contracts/component/smartexternal/store_test.go",
+    "destination": "component/smartexternal/store_test.go"
+  },
+  {
+    "source": "Tests/Contracts/hub/route/smart_external_test.go",
+    "destination": "hub/route/smart_external_test.go"
+  },
+  {
+    "source": "Tests/Contracts/tunnel/statistic/external_rewards_test.go",
+    "destination": "tunnel/statistic/external_rewards_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_external_rewards_test.go",
+    "destination": "adapter/outboundgroup/smart_external_rewards_test.go"
   }
 ]
