@@ -96,13 +96,34 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual((info.uid, info.gid, info.mtime), (0, 0, 1700000000))
 
     def test_ambient_go_flags_do_not_override_selected_build(self):
-        with patch.dict(os.environ, {"GOFLAGS": "-race", "GOARM": "5", "GOAMD64": "v4", "CC": "/wrong/clang"}):
-            env = d.go_environment({"goos": "linux", "goarch": "amd64", "goamd64": "v1"}, 1700000000)
+        cache = str(self.path / "explicit-cache")
+        ambient = {"GOCACHE": cache, "GOFLAGS": "-race", "GOARM": "5", "GOAMD64": "v4", "CC": "/wrong/clang"}
+        with patch.dict(os.environ, ambient), patch.object(d.m, "run") as lookup:
+            env = d.go_environment(self.path / "go", {"goos": "linux", "goarch": "amd64", "goamd64": "v1"}, 1700000000)
+        lookup.assert_not_called()
+        self.assertEqual(env["GOCACHE"], cache)
         self.assertEqual(env["GOAMD64"], "v1")
         self.assertEqual(env["GOTOOLCHAIN"], "local")
         self.assertNotIn("GOFLAGS", env)
         self.assertNotIn("GOARM", env)
         self.assertNotIn("CC", env)
+
+    def test_go_cache_is_resolved_before_disabling_user_go_settings(self):
+        go = self.path / "go"
+        goenv = str(self.path / "user-go-env")
+        cache = str(self.path / "user-cache")
+
+        def lookup(argv, *, cwd, env):
+            self.assertEqual(argv, [str(go), "env", "GOCACHE"])
+            self.assertEqual(cwd, d.ROOT)
+            self.assertEqual(env["GOENV"], goenv)
+            self.assertEqual(env["GOTOOLCHAIN"], "local")
+            return cache
+
+        with patch.dict(os.environ, {"GOENV": goenv}, clear=True), patch.object(d.m, "run", side_effect=lookup):
+            env = d.go_environment(go, {"goos": "linux", "goarch": "amd64"}, 1700000000)
+        self.assertEqual(env["GOCACHE"], cache)
+        self.assertEqual(env["GOENV"], "off")
 
     def test_input_change_during_build_cannot_be_reported_as_success(self):
         profile = self.path / "profile"

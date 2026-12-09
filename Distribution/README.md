@@ -57,6 +57,10 @@ python3 Scripts/distribute.py assemble --report .runtime/host-001/report.json --
 目標；其他平台依 matrix 的對應名稱。`tool --output NEW_DIR` 可安裝鎖定 SDK，回傳其絕對路徑，
 供 suite 將 SDK 的 `bin` 放在 PATH 首位。測試與 build 報告分別保存實際工具版本。
 
+分發的 Go 快取優先使用啟動環境的 `GOCACHE`，也可用 `go env -w GOCACHE=絕對路徑`
+設定本機預設路徑。Runner 會用鎖定的 SDK 查詢快取路徑，再以 `GOENV=off` 和所選
+分發配方執行建置及來源封裝。快取放在外接卷時，執行前先確認卷已掛載。
+
 `source` 產出對應的 patched source、維護輸入、vendor 依賴、Go SDK source／notices；
 `source.tar.gz`、`vendor.tar.gz`、`toolchain.tar.gz` 必須與 binary 同時提供。
 `assemble` 會重新驗證每份資產與核心 archive 的 payload、來源／recipe 一致性，以及必要格式。

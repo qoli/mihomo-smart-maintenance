@@ -194,13 +194,17 @@ def source_copy(profile, identity, output):
     return source, build_tree
 
 
-def go_environment(row, epoch):
+def go_environment(go, row, epoch):
     env = os.environ.copy()
     # Ambient Go settings must not change the selected architecture or recipe.
     for key in ("GOOS", "GOARCH", "GOARM", "GOARM64", "GOAMD64", "GO386", "GOMIPS",
                 "GOMIPS64", "GOPPC64", "GORISCV64", "GOEXPERIMENT", "GOFLAGS", "GOROOT", "CC", "CXX"):
         env.pop(key, None)
-    env.update(GOENV="off", GOWORK="off", GOTOOLCHAIN="local", CGO_ENABLED="0",
+    # Resolve the cache location before disabling other per-user Go settings.
+    env.update(GOWORK="off", GOTOOLCHAIN="local")
+    if not env.get("GOCACHE"):
+        env["GOCACHE"] = m.run([str(go), "env", "GOCACHE"], cwd=ROOT, env=env)
+    env.update(GOENV="off", CGO_ENABLED="0",
                GOOS=row["goos"], GOARCH=row["goarch"], SOURCE_DATE_EPOCH=str(epoch),
                SKIP_CONCURRENT_TEST="0", SKIP_INTEROP_TEST="0")
     for key in ("go386", "goamd64", "goarm", "gomips"):
@@ -382,7 +386,7 @@ def build(workspace, target, output, cache, profile=None, package_version=None):
         family = "loongarch-abi1" if row.get("abi") == "1" else row.get("goversion", plan["default_go_family"])
         go, info = tool_install("go", family + "-" + host(), output / "tools", cache, tools)
         report["tools"].append(info)
-        env = go_environment(row, epoch)
+        env = go_environment(go, row, epoch)
         env["CGO_ENABLED"] = plan["cgo_enabled"]
         env["PATH"] = str(go.parent) + os.pathsep + env.get("PATH", "")
         if row.get("ndk"):
@@ -494,7 +498,7 @@ def source_bundle(workspace, output, cache, profile=None):
         source, report["build_source_tree"] = source_copy(profile, identity, output)
         go, info = tool_install("go", plan["default_go_family"] + "-" + host(), output / "tools", cache, tools)
         report["tools"].append(info)
-        env = go_environment({"goos": "linux", "goarch": "amd64"}, identity["source_date_epoch"])
+        env = go_environment(go, {"goos": "linux", "goarch": "amd64"}, identity["source_date_epoch"])
         invoke([go, "mod", "vendor"], output, report, cwd=source, env=env)
         source_unchanged(profile, source, output, report["build_source_tree"])
         inputs = set(recipe()["files"])
