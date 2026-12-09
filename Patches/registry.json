@@ -729,5 +729,28 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0036-control-external-reward-policy.patch": {
+    "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
+    "purpose": "由使用者持久開關獨立控制外部帶寬加分與輪試。",
+    "contracts": [
+      "SC-08"
+    ],
+    "retire_when": "上游持久設定可獨立控制外部加分及輪試並通過契約。",
+    "status": "implemented",
+    "watch_paths": [
+      "component/smartexternal/policy.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go",
+      "hub/executor/executor.go",
+      "hub/route/smart_external.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a36",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t27"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

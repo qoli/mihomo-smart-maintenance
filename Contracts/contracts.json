@@ -136,7 +136,7 @@
     "evidence_directory": ".runtime/direct-clean-001"
   },
   "SC-08": {
-    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。",
+    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。 使用者的持久開關在啟動及重載時生效，發布快照無法切換開關。",
     "watch_paths": [
       "adapter/adapter.go",
       "adapter/outboundgroup/smart.go",
@@ -147,6 +147,7 @@
       "adapter/outboundgroup/smart_selection.go",
       "adapter/outboundgroup/smart_udp_observation.go",
       "adapter/provider/provider.go",
+      "component/smartexternal/policy.go",
       "component/smartexternal/selection.go",
       "component/smartexternal/store.go",
       "component/smartexternal/wire.go",

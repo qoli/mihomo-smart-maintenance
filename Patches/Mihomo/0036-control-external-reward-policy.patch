@@ -1,0 +1,169 @@
+diff --git a/component/smartexternal/policy.go b/component/smartexternal/policy.go
+new file mode 100644
+index 00000000..d9717172
+--- /dev/null
++++ b/component/smartexternal/policy.go
+@@ -0,0 +1,40 @@
++package smartexternal
++
++import (
++	"errors"
++	"fmt"
++	"os"
++	"strings"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++type Policy struct {
++	Applied  bool   `json:"applied"`
++	Revision uint64 `json:"snapshot_revision"`
++}
++
++func (s *Store) Policy() Policy {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	return Policy{Applied: !s.policyDisabled, Revision: s.snapshot.Revision}
++}
++
++// LocalClash owns the durable preference. Snapshot publishers never write it.
++func (s *Store) ReloadPolicy() (Policy, error) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	raw, err := os.ReadFile(C.Path.Resolve("smart-external-rewards-applied.json"))
++	enabled := false
++	switch {
++	case errors.Is(err, os.ErrNotExist):
++		enabled, err = true, nil
++	case err != nil:
++	case strings.TrimSpace(string(raw)) == "true":
++		enabled = true
++	case strings.TrimSpace(string(raw)) != "false":
++		err = fmt.Errorf("external reward policy must be a JSON boolean")
++	}
++	s.policyDisabled = !enabled
++	return Policy{Applied: enabled, Revision: s.snapshot.Revision}, err
++}
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+index cd9fbbd2..8f704507 100644
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -141,7 +141,7 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 	}
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+-	if q.ConfigurationID != s.identity.ConfigurationID || s.snapshot.Mode != "apply" || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
++	if s.policyDisabled || q.ConfigurationID != s.identity.ConfigurationID || s.snapshot.Mode != "apply" || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+ 		return Selection{}
+ 	}
+ 	key := routeKey(q.SourceIP, q.Host, q.Network, q.AddressFamily, q.Chains)
+@@ -201,7 +201,7 @@ func (s *Store) Challenger(v Selection, ordered []string, incumbent string) stri
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	state := s.trials[v.serviceKey]
+-	if state == nil || v.scope.Identity != s.identity || v.Revision != s.snapshot.Revision {
++	if s.policyDisabled || state == nil || v.scope.Identity != s.identity || v.Revision != s.snapshot.Revision {
+ 		return ""
+ 	}
+ 	var chosen string
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+index 2a8e2dc0..e3513a43 100644
+--- a/component/smartexternal/store.go
++++ b/component/smartexternal/store.go
+@@ -20,13 +20,14 @@ var Default = NewStore()
+ 
+ // Snapshots are atomically replaced. Relative decisions are ephemeral.
+ type Store struct {
+-	mu          sync.Mutex
+-	identity    Identity
+-	snapshot    Snapshot
+-	revocations []Revocation
+-	observed    uint64
+-	routes      map[string][]Entry
+-	trials      map[string]*trialState
++	mu             sync.Mutex
++	policyDisabled bool
++	identity       Identity
++	snapshot       Snapshot
++	revocations    []Revocation
++	observed       uint64
++	routes         map[string][]Entry
++	trials         map[string]*trialState
+ }
+ 
+ func NewStore() *Store {
+@@ -139,10 +140,14 @@ func (s *Store) Status(now time.Time) Status {
+ 	s.prune(now)
+ 	out := Status{SchemaVersion: SchemaVersion, Model: Model, Mode: "observe", Identity: s.identity, Revision: s.snapshot.Revision, AsOf: s.snapshot.AsOf, EvaluatedAt: now, Entries: []EvaluatedEntry{}, Revocations: append([]Revocation{}, s.revocations...), ObservedMatches: s.observed}
+ 	out.SupportedModels = []string{Model, RelativeModel}
+-	if s.snapshot.Mode == "apply" {
++	out.SnapshotMode = s.snapshot.Mode
++	if out.SnapshotMode == "" {
++		out.SnapshotMode = "none"
++	}
++	out.Applied = !s.policyDisabled
++	if s.snapshot.Mode == "apply" || (s.snapshot.Revision == 0 && out.Applied) {
+ 		out.Model = RelativeModel
+ 		out.Mode = "apply"
+-		out.Applied = true
+ 	}
+ 	for _, e := range s.snapshot.Entries {
+ 		out.Entries = append(out.Entries, s.evaluate(e, now))
+@@ -227,7 +232,7 @@ func (s *Store) Observe(scope Scope, now time.Time) *Decision {
+ 		v := s.evaluate(e, now)
+ 		s.observed++
+ 		tracking := "not_executed_observe_mode"
+-		if s.snapshot.Mode == "apply" {
++		if !s.policyDisabled && s.snapshot.Mode == "apply" {
+ 			tracking = "tracker_sample_only"
+ 		}
+ 		return &Decision{SchemaVersion: 1, Event: "external_reward_observed", At: now, CoreVersion: s.identity.CoreVersion, RuntimeID: s.identity.RuntimeID, ConfigurationID: s.identity.ConfigurationID, Revision: s.snapshot.Revision, EntryID: e.ID, SourceIP: scope.SourceIP, Destination: scope.Host, Network: scope.Network, Chains: append([]string{}, scope.Chains...), EffectivePoints: v.EffectivePoints, Eligibility: v.Eligibility, WinnerRecheck: tracking}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+index 8d41ea48..e1e52152 100644
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -71,6 +71,7 @@ type EvaluatedEntry struct {
+ }
+ 
+ type Status struct {
++	SnapshotMode  string `json:"snapshot_mode"`
+ 	SchemaVersion int    `json:"schema_version"`
+ 	Model         string `json:"model"`
+ 	Mode          string `json:"mode"`
+diff --git a/hub/executor/executor.go b/hub/executor/executor.go
+index 28d5f653..86e0f32a 100644
+--- a/hub/executor/executor.go
++++ b/hub/executor/executor.go
+@@ -90,6 +90,9 @@ func ApplyConfig(cfg *config.Config, force bool) {
+ 
+ 	tunnel.OnSuspend()
+ 	smartexternal.Default.ResetConfiguration()
++	if _, err := smartexternal.Default.ReloadPolicy(); err != nil {
++		log.Errorln("Cannot load external reward policy: %v", err)
++	}
+ 
+ 	ca.ResetCertificate()
+ 	for _, c := range cfg.TLS.CustomTrustCert {
+diff --git a/hub/route/smart_external.go b/hub/route/smart_external.go
+index bc2c1691..77d7dfdf 100644
+--- a/hub/route/smart_external.go
++++ b/hub/route/smart_external.go
+@@ -13,6 +13,18 @@ import (
+ 
+ func smartExternalRouter() http.Handler {
+ 	r := chi.NewRouter()
++	r.Get("/external-rewards/policy", func(w http.ResponseWriter, r *http.Request) {
++		render.JSON(w, r, smartexternal.Default.Policy())
++	})
++	r.Post("/external-rewards/policy/reload", func(w http.ResponseWriter, r *http.Request) {
++		policy, err := smartexternal.Default.ReloadPolicy()
++		if err != nil {
++			render.Status(r, http.StatusInternalServerError)
++			render.JSON(w, r, render.M{"error": err.Error()})
++			return
++		}
++		render.JSON(w, r, policy)
++	})
+ 	r.Get("/external-rewards", func(w http.ResponseWriter, r *http.Request) {
+ 		status := smartexternal.Default.Status(time.Now())
+ 		if r.URL.Query().Get("summary") == "true" {

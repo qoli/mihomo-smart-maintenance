@@ -568,3 +568,8 @@ Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localC
 ### T26 觀察加分對 winner 的影響
 
 Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。2026-12-09（Asia/Shanghai）使用者詢問十筆正式連線中加分真正改變了幾次 winner，並將變更限定在日誌層。先前回執僅能證實加分參與選路。A35 保存決策當時可取得的對照，以新回執支援前瞻核對。
+
+<a id="t27"></a>
+### T27 由 LuCI 管理 applied
+
+Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，2026-12-09。使用者明確要求在 LuCI 新增開關管理 applied 布林，並要求第一版測試的啟用權獨立於採集器啟動。

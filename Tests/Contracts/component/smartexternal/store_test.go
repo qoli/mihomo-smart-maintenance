@@ -2,7 +2,9 @@ package smartexternal
 
 import (
 	"context"
+	C "github.com/metacubex/mihomo/constant"
 	"math"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -20,7 +22,7 @@ func TestExternalRewardsExpireAndRejectAppliedOrStaleSnapshots(t *testing.T) {
 	}
 	snapshot.Entries[0].Chains[0] = "modified" // input memory is not owned by the store
 	state := s.Status(now.Add(HalfLife))
-	if state.Applied || state.Mode != "observe" || state.Entries[0].EffectivePoints != 10 || state.Entries[0].Chains[0] != "exit" {
+	if !state.Applied || state.Mode != "observe" || state.Entries[0].EffectivePoints != 10 || state.Entries[0].Chains[0] != "exit" {
 		t.Fatalf("unsafe status: %+v", state)
 	}
 	state.Entries[0].Chains[0] = "modified" // output memory is not owned by the store
@@ -211,5 +213,51 @@ func TestExternalRewardsActiveScopeExpiryAndRetryBudget(t *testing.T) {
 	}
 	if s.Selection(context.Background(), q, now).HasBonus {
 		t.Fatal("explicit observe still applied")
+	}
+}
+
+func TestExternalRewardsPolicySurvivesSnapshotsAndRestart(t *testing.T) {
+	home := C.Path.HomeDir()
+	C.SetHomeDir(t.TempDir())
+	defer C.SetHomeDir(home)
+	s := NewStore()
+	now := time.Now()
+	snap := rewardFixture(s, now)
+	snap.Mode, snap.Model = "apply", RelativeModel
+	snap.Entries[0].RawPoints, snap.Entries[0].Points = .5, .5
+	if err := s.Replace(snap, now); err != nil {
+		t.Fatal(err)
+	}
+	scope := Scope{Identity: s.Identity(), SourceIP: "192.0.2.10", Host: "www.figma.com", Network: "tcp", AddressFamily: "ipv4", Chains: []string{"smart", "app"}}
+	check := func(want bool) {
+		t.Helper()
+		p, err := s.ReloadPolicy()
+		if err != nil || p.Applied != want || s.Status(now).Applied != want || s.Selection(context.Background(), scope, now).HasBonus != want {
+			t.Fatalf("policy=%+v expected %v err=%v", p, want, err)
+		}
+	}
+	check(true)
+	path := C.Path.Resolve("smart-external-rewards-applied.json")
+	if err := os.WriteFile(path, []byte("false"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	snap.BaseRevision, snap.Revision = 1, 2
+	if err := s.Replace(snap, now); err != nil {
+		t.Fatal(err)
+	}
+	if s.Status(now).Applied || s.Selection(context.Background(), scope, now).Revision != 0 {
+		t.Fatal("publisher re-enabled selection")
+	}
+	s = NewStore()
+	s.ResetConfiguration()
+	if p, err := s.ReloadPolicy(); err != nil || p.Applied || p.Revision != 0 {
+		t.Fatalf("restart: %+v %v", p, err)
+	}
+	if err := os.WriteFile(path, []byte("true"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.ReloadPolicy(); err != nil || !p.Applied || p.Revision != 0 {
+		t.Fatalf("enable without publisher: %+v %v", p, err)
 	}
 }

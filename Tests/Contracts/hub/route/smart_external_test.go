@@ -33,13 +33,13 @@ func TestExternalRewardsControllerAuthenticationAndReadback(t *testing.T) {
 	}
 	got := request(http.MethodGet, smartexternal.Path+"?summary=true", nil, true)
 	var initial smartexternal.Status
-	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &initial) != nil || initial.RuntimeID == "" || initial.ConfigurationID == "" || initial.Applied {
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &initial) != nil || initial.RuntimeID == "" || initial.ConfigurationID == "" || !initial.Applied || initial.SnapshotMode != "none" {
 		t.Fatalf("identity: %d %s", got.Code, got.Body)
 	}
 	snapshot := smartexternal.Snapshot{SchemaVersion: 1, Model: smartexternal.Model, Mode: "observe", Identity: initial.Identity, Revision: 1, AsOf: time.Now(), Entries: []smartexternal.Entry{}}
 	got = request(http.MethodPut, smartexternal.Path, snapshot, true)
 	var ack smartexternal.Status
-	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &ack) != nil || ack.Revision != 1 || ack.Applied || ack.Mode != "observe" {
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &ack) != nil || ack.Revision != 1 || !ack.Applied || ack.Mode != "observe" {
 		t.Fatalf("ack: %d %s", got.Code, got.Body)
 	}
 	if got = request(http.MethodPut, smartexternal.Path, snapshot, true); got.Code != http.StatusConflict {
