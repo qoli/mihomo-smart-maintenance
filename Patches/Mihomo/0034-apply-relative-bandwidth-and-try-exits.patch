@@ -368,19 +368,16 @@ index 491cdc69..6790874f 100644
  	asnNumber        string
 diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
 new file mode 100644
-index 00000000..f1dd45c9
+index 00000000..4d4ebc3e
 --- /dev/null
 +++ b/component/smartexternal/selection.go
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,232 @@
 +package smartexternal
 +
 +import (
 +	"context"
 +	"encoding/json"
-+	"golang.org/x/net/publicsuffix"
-+	"net/netip"
 +	"strconv"
-+	"strings"
 +	"sync"
 +	"time"
 +
@@ -475,15 +472,13 @@ index 00000000..f1dd45c9
 +
 +func (s *Store) indexRoutes(now time.Time) {
 +	routes := map[string][]Entry{}
-+	active := map[string]bool{}
 +	if s.snapshot.Mode == "apply" {
 +		for _, e := range s.snapshot.Entries {
 +			if !now.Before(e.ExpiresAt) {
 +				continue
 +			}
-+			key := routeKey(e.SourceIP, e.Hosts[0], e.Network, e.AddressFamily, e.Chains[1:])
++			key := e.Network
 +			routes[key] = append(routes[key], e)
-+			active[routeKey(e.SourceIP, e.Service, e.Network, e.AddressFamily, e.Chains[1:])] = true
 +		}
 +	}
 +	s.routes = routes
@@ -491,7 +486,7 @@ index 00000000..f1dd45c9
 +		s.trials = map[string]*trialState{}
 +	}
 +	for key := range s.trials {
-+		if s.snapshot.Mode != "apply" || (!active[key] && !now.Before(s.trials[key].lastUsed.Add(Lifetime))) {
++		if s.snapshot.Mode != "apply" || !now.Before(s.trials[key].lastUsed.Add(Lifetime)) {
 +			delete(s.trials, key)
 +		}
 +	}
@@ -509,7 +504,7 @@ index 00000000..f1dd45c9
 +}
 +
 +func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection {
-+	if q.ConfigurationID == "" || q.Host == "" {
++	if q.ConfigurationID == "" {
 +		return Selection{}
 +	}
 +	s.mu.Lock()
@@ -518,34 +513,30 @@ index 00000000..f1dd45c9
 +		return Selection{}
 +	}
 +	key := routeKey(q.SourceIP, q.Host, q.Network, q.AddressFamily, q.Chains)
-+	v := Selection{scope: q, Revision: s.snapshot.Revision}
++	// Host/source/family/policy labels describe evidence, not who may use an
++	// exit's weight. Keep the native cache key; share scores by exit/protocol.
++	v := Selection{scope: q, Revision: s.snapshot.Revision, Entries: map[string]EvaluatedEntry{}}
 +	v.scope.Identity = s.identity
-+	for _, e := range s.routes[key] {
++	groups := q.Chains
++	if len(groups) > 1 {
++		groups = groups[:1]
++	}
++	v.serviceKey = routeKey("", "", q.Network, "", groups)
++	for _, e := range s.routes[q.Network] {
 +		if !now.Before(e.ExpiresAt) {
 +			continue
 +		}
-+		if v.Entries == nil {
-+			v.Entries = map[string]EvaluatedEntry{}
-+			v.serviceKey = routeKey(q.SourceIP, e.Service, q.Network, q.AddressFamily, q.Chains)
-+			v.CacheScope = q.ConfigurationID + key
-+		}
 +		proof := s.evaluate(e, now)
-+		v.Entries[e.Chains[0]] = proof
-+		if proof.EffectivePoints > 0 {
-+			v.HasBonus = true
++		node := e.Chains[0]
++		old, present := v.Entries[node]
++		// Repeated evidence does not add rewards. Use the best currently valid
++		// score, preserving its origin for scoped revocation and the receipt ID.
++		if !present || proof.EffectivePoints > old.EffectivePoints ||
++			proof.EffectivePoints == old.EffectivePoints && (proof.Eligibility == "eligible" && old.Eligibility != "eligible" ||
++				proof.Eligibility == old.Eligibility && (proof.EvidenceAt.After(old.EvidenceAt) || proof.EvidenceAt.Equal(old.EvidenceAt) && proof.ID < old.ID)) {
++			v.Entries[node] = proof
 +		}
-+	}
-+	if v.Entries == nil {
-+		// Cold paths also get real trials. LocalClash owns any configured
-+		// service mapping once a scoped traffic sample has been published.
-+		host := strings.ToLower(strings.TrimSuffix(q.Host, "."))
-+		service := host
-+		if _, err := netip.ParseAddr(host); err != nil {
-+			if domain, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
-+				service = domain
-+			}
-+		}
-+		v.serviceKey = routeKey(q.SourceIP, service, q.Network, q.AddressFamily, q.Chains)
++		v.HasBonus = v.HasBonus || proof.EffectivePoints > 0
 +	}
 +	v.CacheScope = q.ConfigurationID + key
 +	state := s.trials[v.serviceKey]
@@ -613,6 +604,7 @@ index 00000000..f1dd45c9
 +	e := v.Entries[node]
 +	return Decision{SchemaVersion: 1, Event: "external_reward_selected", At: now, CoreVersion: v.scope.CoreVersion, RuntimeID: v.scope.RuntimeID, ConfigurationID: v.scope.ConfigurationID, Revision: v.Revision, EntryID: e.ID, SourceIP: v.scope.SourceIP, Destination: v.scope.Host, Network: v.scope.Network, Chains: append([]string{node}, v.scope.Chains...), EffectivePoints: e.EffectivePoints, Eligibility: e.Eligibility, Applied: reason == "relative_advantage", WinnerRecheck: reason}
 +}
+
 diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
 index a07c76d8..342d9aed 100644
 --- a/component/smartexternal/store.go

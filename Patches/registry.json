@@ -680,7 +680,7 @@
   },
   "0034-apply-relative-bandwidth-and-try-exits.patch": {
     "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
-    "purpose": "對有可比實績的出口套用短期相對優勢，週期試用合資格替代出口，支援地區倍率僅排序。",
+    "purpose": "對有可比實績的出口套用短期相對優勢，週期試用合資格替代出口，支援地區倍率僅排序。 Host 等欄位僅歸因評分證據，取分不限制請求 Host、裝置、地址家族或上層網站群組。",
     "contracts": [
       "SC-08",
       "SC-05"

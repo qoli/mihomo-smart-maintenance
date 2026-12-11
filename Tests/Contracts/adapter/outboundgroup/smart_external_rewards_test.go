@@ -159,13 +159,19 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 	if err := sm.Replace(snap, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	// Host is the judge's evidence. Another Host/device/policy path consumes
+	// the same exit weight without changing the existing API or score formula.
+	m.Host, m.SrcIP, m.DstIP = "raw.githubusercontent.com", netip.MustParseAddr("192.0.2.99"), netip.MustParseAddr("192.0.2.20")
 	request("alternate")
 	boosted := nextReceipt()
 	c1 := boosted.SelectionComparison
 	if !boosted.Applied || c1 == nil || c1.Trial || c1.UnweightedFirst != "native" || c1.WeightedFirst != "alternate" || !c1.RankChanged || c1.PreferredNode != boosted.Chains[0] || !c1.CacheScopeAdvanced || c1.NativePreferenceChange != "unknown" {
 		t.Fatalf("unexpected boosted comparison: %+v", c1)
 	}
-	sm.Revoke(id, smartexternal.Revocation{SourceIP: m.SrcIP.String(), Destination: m.Host, Group: s.Name(), Node: "alternate", Network: "tcp", AddressFamily: "unknown", At: time.Now(), Until: time.Now().Add(time.Minute)})
+	if boosted.Destination != m.Host || boosted.EntryID != proof.ID {
+		t.Fatal("request Host replaced evidence identity", boosted)
+	}
+	sm.Revoke(id, smartexternal.Revocation{SourceIP: proof.SourceIP, Destination: proof.Hosts[0], Group: s.Name(), Node: "alternate", Network: "tcp", AddressFamily: "unknown", At: time.Now(), Until: time.Now().Add(time.Minute)})
 	// Both paths remain healthy. Even if native Smart chooses the same exit,
 	// the next request must run a new election without the withdrawn score.
 	meta := m

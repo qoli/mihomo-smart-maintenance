@@ -136,7 +136,7 @@
     "evidence_directory": ".runtime/direct-clean-001"
   },
   "SC-08": {
-    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。 使用者的持久開關在啟動及重載時生效，發布快照無法切換開關。",
+    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。 使用者的持久開關在啟動及重載時生效，發布快照無法切換開關。 Host 用於評分取證，既有 API 的 apply 權重按出口及協定供新請求使用，不要求匹配證據的 Host、來源、地址家族或上層網站群組。同一出口有多份證據時取當下最佳有效分，不累加或延長來源時效。",
     "watch_paths": [
       "adapter/adapter.go",
       "adapter/outboundgroup/smart.go",

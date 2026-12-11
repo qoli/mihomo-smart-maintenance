@@ -192,14 +192,27 @@ func TestExternalRewardsActiveScopeExpiryAndRetryBudget(t *testing.T) {
 		}
 	}
 	other := q
+	other.SourceIP, other.Host, other.AddressFamily = "192.0.2.99", "raw.githubusercontent.com", "unknown"
 	other.Chains = []string{"smart", "another-app"}
-	if view := s.Selection(context.Background(), other, now); view.HasBonus || view.Trial {
-		t.Fatal("another chain inherited reward")
+	if view := s.Selection(context.Background(), other, now); !view.HasBonus || view.Trial || view.Request != 11 {
+		t.Fatal("evidence context restricted the exit weight or reset the trial counter")
 	}
-	for i := 2; i <= 10; i++ {
-		if v := s.Selection(context.Background(), other, now); v.HasBonus || v.Trial != (i == 10) {
-			t.Fatal("cold scope never explored or inherited proof")
+	for i := 12; i <= 20; i++ {
+		if v := s.Selection(context.Background(), other, now); !v.HasBonus || v.Request != uint64(i) || v.Trial != (i == 20) {
+			t.Fatal("Host or policy labels altered the exit score or trial budget")
 		}
+	}
+	other.Host = ""
+	if v := s.Selection(context.Background(), other, now); !v.HasBonus {
+		t.Fatal("an exit weight required a request Host")
+	}
+	other.Network = "udp"
+	if v := s.Selection(context.Background(), other, now); v.HasBonus || v.Request != 1 {
+		t.Fatal("a TCP proof became a UDP proof")
+	}
+	other.ConfigurationID = "old-config"
+	if v := s.Selection(context.Background(), other, now); v.HasBonus || v.Request != 0 {
+		t.Fatal("a replaced configuration inherited weights")
 	}
 	if v := s.Selection(context.Background(), q, now.Add(Lifetime)); v.HasBonus || v.Trial {
 		t.Fatal("expired preference survived")
@@ -213,6 +226,33 @@ func TestExternalRewardsActiveScopeExpiryAndRetryBudget(t *testing.T) {
 	}
 	if s.Selection(context.Background(), q, now).HasBonus {
 		t.Fatal("explicit observe still applied")
+	}
+}
+
+func TestExternalRewardsUseBestFreshHostScoreForExitWithoutAddingOrRenewing(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	p := rewardFixture(s, now)
+	p.Mode, p.Model = "apply", RelativeModel
+	p.Entries[0].RawPoints, p.Entries[0].Points = .8, .8
+	weak := p.Entries[0]
+	weak.ID, weak.SourceIP, weak.Hosts = "weak", "192.0.2.11", []string{"other.example"}
+	weak.RawPoints, weak.Points = .1, .1
+	p.Entries = append(p.Entries, weak)
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	q := Scope{Identity: s.Identity(), SourceIP: "192.0.2.99", Host: "raw.example", Network: "tcp", Chains: []string{"smart", "github"}}
+	v := s.Selection(context.Background(), q, now.Add(HalfLife))
+	if e := v.Entries["exit"]; e.ID != "proof" || e.EffectivePoints != .4 {
+		t.Fatal("scores added or evidence was lost", e)
+	}
+	s.Revoke(s.Identity(), Revocation{SourceIP: p.Entries[0].SourceIP, Destination: p.Entries[0].Hosts[0], AddressFamily: p.Entries[0].AddressFamily, Group: "smart", Node: "exit", Network: "tcp", At: now.Add(time.Second), Until: now.Add(Lifetime)})
+	if e := s.Selection(context.Background(), q, now.Add(HalfLife)).Entries["exit"]; e.ID != "weak" || e.EffectivePoints != .05 {
+		t.Fatal("withdrawn proof still rewarded another Host", e)
+	}
+	if s.Selection(context.Background(), q, now.Add(Lifetime)).HasBonus {
+		t.Fatal("old Host proof was renewed by lookup")
 	}
 }
 

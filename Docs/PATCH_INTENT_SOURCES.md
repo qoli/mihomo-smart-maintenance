@@ -573,3 +573,18 @@ Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localC
 ### T27 由 LuCI 管理 applied
 
 Thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，2026-12-09。使用者明確要求在 LuCI 新增開關管理 applied 布林，並要求第一版測試的啟用權獨立於採集器啟動。
+
+### T25 後續修正：評分 Host 不限制權重使用者
+
+同 thread `01a23f74-fd46-7fb1-9b73-cb8a2e4e2484`，cwd `/Volumes/Data/Github/localClash`。
+原始 rollout `/Users/ronnie/.codex/sessions/2026/12/04/rollout-2026-12-04T13-09-21-01a23f74-fd46-7fb1-9b73-cb8a2e4e2484.jsonl`：
+2026-12-11 Asia/Shanghai（UTC+8）08:40:40.827 行 23839，使用者明示既有權重 API、
+已知 Host 取證裁判、評分結果回寫出口權重三步流程；08:41:49.147 行 23862 明示
+「出口權重根本不關心 Host」；08:42:40.878 行 23876 以員工制服與顧客比喻指出
+評分資格誤套到使用者；08:43:51.833 行 23900 要求撤回擴張修改後修復。
+
+此修正優先於 T25 原本精確範圍的錯誤實作解讀。修既有取分函式，沿用 API、模型、
+JSON、既有評分公式、時效、倍率及 applied；不另建新快照或新選路分支。多份 Host
+證據歸同一出口時取最佳有效證據是避免把日誌數當獎勵次數的實作選擇。
+輪試沿用原比例，計數按 Smart 群組及協定，使換 Host 不重置計數；原生目的地快取
+仍保持原來的 request key。Host 角色與速率如何產生評分屬 LocalClash，本次不重定公式。
