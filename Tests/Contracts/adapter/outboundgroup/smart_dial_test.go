@@ -29,7 +29,7 @@ func TestSmartSoftHeadStartDoesNotCancelPreferredDial(t *testing.T) {
 	preferred := &smartDialTestConn{closed: make(chan struct{})}
 	backup := &smartDialTestConn{closed: make(chan struct{})}
 	batches := []smartDialBatch{{end: 1, wait: 15 * time.Millisecond}, {end: 2}}
-	winner, conn, _, err := s.raceDialContext(ctx, proxies, &C.Metadata{}, time.Now(), batches,
+	winner, conn, _, err := s.raceDialContext(ctx, proxies, &C.Metadata{}, time.Now(), batches, nil,
 		func(ctx context.Context, proxy C.Proxy, _ *C.Metadata, _ time.Time) (C.Conn, int64, error) {
 			if proxy.Name() == "US" {
 				select {
@@ -72,7 +72,7 @@ func TestSmartDialFailuresAdvanceTiersAndPreserveCauses(t *testing.T) {
 	failures := map[string]error{"US": a, "JP": b, "NL": c}
 	var launched []string
 	batches := []smartDialBatch{{end: 1, wait: time.Hour}, {end: 2, wait: time.Hour}, {end: 3}}
-	_, _, _, err := s.raceDialContext(ctx, proxies, &C.Metadata{}, time.Now(), batches,
+	_, _, _, err := s.raceDialContext(ctx, proxies, &C.Metadata{}, time.Now(), batches, nil,
 		func(_ context.Context, proxy C.Proxy, _ *C.Metadata, _ time.Time) (C.Conn, int64, error) {
 			launched = append(launched, proxy.Name())
 			return nil, 0, failures[proxy.Name()]
@@ -91,7 +91,7 @@ func TestSmartHardDeadlineDoesNotCountAsNodeFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	var outcome string
-	_, _, _, err := s.raceDialContext(ctx, proxies, &C.Metadata{}, time.Now(), nil,
+	_, _, _, err := s.raceDialContext(ctx, proxies, &C.Metadata{}, time.Now(), nil, nil,
 		func(ctx context.Context, _ C.Proxy, _ *C.Metadata, _ time.Time) (C.Conn, int64, error) {
 			<-ctx.Done()
 			err := errors.New("transport returns an error at request deadline")

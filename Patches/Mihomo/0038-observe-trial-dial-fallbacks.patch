@@ -1,0 +1,255 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index af0b7e551993be086cd046db7d8c62b0b5124b36..50956b01033cb159591e2074343d4e0363f17f7e 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -262,6 +262,9 @@ func (s *Smart) dialSelectedTCP(ctx context.Context, metadata *C.Metadata, selec
+ 		return nil, err
+ 	}
+ 	dialStarted := time.Now()
++	if trial := selection.externalTrial; trial != nil {
++		trial.startedAt = dialStarted
++	}
+ 	var p C.Proxy
+ 	var conn C.Conn
+ 	var elapsed int64
+@@ -278,7 +281,7 @@ func (s *Smart) dialSelectedTCP(ctx context.Context, metadata *C.Metadata, selec
+ 			return s.dialSelectedTCP(ctx, metadata, fresh)
+ 		}
+ 	} else {
+-		p, conn, elapsed, err = s.raceDialContext(ctx, proxies, metadata, dialStarted, batches, s.singleDialContext)
++		p, conn, elapsed, err = s.raceDialContext(ctx, proxies, metadata, dialStarted, batches, selection.externalTrial, s.singleDialContext)
+ 	}
+ 	if err != nil {
+ 		if selection.cached != nil && shouldInvalidateSmartDialWinner(ctx, err) {
+@@ -346,6 +349,10 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 		return nil, err
+ 	}
+ 	proxies := selection.proxies
++	trial := selection.externalTrial
++	if trial != nil {
++		trial.startedAt = time.Now()
++	}
+ 	winner := ""
+ 	defer func() {
+ 		s.finishDialSelection(ctx, selection, winner, err)
+@@ -373,6 +380,9 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 
+ 			if s.selected.Load() == "" && s.activeNodeCoolingDown(proxy.Name(), metadata.WildcardTarget, C.UDP, time.Now()) {
+ 				finalErr = &smartUDPCoolingDownError{node: proxy.Name(), wildcard: metadata.WildcardTarget}
++				if trial != nil && i == 0 {
++					trial.preferredOutcome = smartTrialPreferredCooldown
++				}
+ 				break
+ 			}
+ 			timeout := s.dialTimeout(metadata, proxy, C.DefaultUDPTimeout)
+@@ -386,6 +396,9 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 			}
+ 			ctxDial, cancel := context.WithTimeout(ctx, timeout)
+ 			start := time.Now()
++			if trial != nil && i > 0 && trial.fallbackAt.IsZero() {
++				trial.fallbackAt = start
++			}
+ 			pc, err = proxy.ListenPacketContext(ctxDial, metadata)
+ 			if ctxDial.Err() != nil {
+ 				err = ctxDial.Err()
+@@ -400,6 +413,9 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 			recordFailure := err != nil && shouldRecordSmartDialFailure(ctxDial, err)
+ 			cancel()
+ 			connectTime := time.Since(start).Milliseconds()
++			if trial != nil && i == 0 {
++				trial.recordPreferred(ctx, err, connectTime)
++			}
+ 
+ 			if err != nil {
+ 				if pc != nil {
+@@ -420,8 +436,14 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 			if s.selected.Load() == "" && s.activeNodeCoolingDown(proxy.Name(), metadata.WildcardTarget, C.UDP, time.Now()) {
+ 				_ = pc.Close()
+ 				finalErr = &smartUDPCoolingDownError{node: proxy.Name(), wildcard: metadata.WildcardTarget}
++				if trial != nil && i == 0 {
++					trial.preferredOutcome = smartTrialPreferredCooldown
++				}
+ 				break
+ 			}
++			if trial != nil {
++				trial.finishedAt = time.Now()
++			}
+ 			s.updateDialWinner(metadata, selection, proxy)
+ 			s.onDialSuccess()
+ 			winner = proxy.Name()
+diff --git a/adapter/outboundgroup/smart_dial.go b/adapter/outboundgroup/smart_dial.go
+index ece03efc999204e9a5a324c352a3903910f124d3..1b02ce78079f6088504aea1c57ac78dc6ecb17c2 100644
+--- a/adapter/outboundgroup/smart_dial.go
++++ b/adapter/outboundgroup/smart_dial.go
+@@ -145,10 +145,10 @@ func (s *Smart) preferredDialOrder(ctx context.Context, metadata *C.Metadata, se
+ }
+ 
+ func (s *Smart) ParallelDialContext(ctx context.Context, proxies []C.Proxy, metadata *C.Metadata, start time.Time, dial smartDialFunc) (C.Proxy, C.Conn, int64, error) {
+-	return s.raceDialContext(ctx, proxies, metadata, start, nil, dial)
++	return s.raceDialContext(ctx, proxies, metadata, start, nil, nil, dial)
+ }
+ 
+-func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata *C.Metadata, start time.Time, batches []smartDialBatch, dial smartDialFunc) (C.Proxy, C.Conn, int64, error) {
++func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata *C.Metadata, start time.Time, batches []smartDialBatch, trial *smartTrialDial, dial smartDialFunc) (C.Proxy, C.Conn, int64, error) {
+ 	if err := ctx.Err(); err != nil {
+ 		return nil, nil, 0, err
+ 	}
+@@ -166,6 +166,10 @@ func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata
+ 			}
+ 			return nil, nil, 0, err
+ 		}
++		if trial != nil {
++			trial.recordPreferred(ctx, nil, elapsed)
++			trial.finishedAt = time.Now()
++		}
+ 		return proxies[0], conn, elapsed, nil
+ 	}
+ 
+@@ -217,6 +221,9 @@ func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata
+ 		for next < len(batches) {
+ 			batch := batches[next]
+ 			count := batch.end - launched
++			if trial != nil && launched > 0 && trial.fallbackAt.IsZero() {
++				trial.fallbackAt = startedAt
++			}
+ 			launch(batch.end, startedAt)
+ 			next++
+ 			if batch.wait > 0 {
+@@ -243,7 +250,16 @@ func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata
+ 			launchNext(time.Now())
+ 		case result := <-results:
+ 			received++
++			if trial != nil && result.proxyIndex == 0 {
++				trial.recordPreferred(ctx, result.err, result.connectTime)
++			}
+ 			if result.err == nil && ctx.Err() == nil {
++				if trial != nil {
++					trial.finishedAt = time.Now()
++					if result.proxyIndex != 0 && trial.preferredOutcome == "" {
++						trial.preferredOutcome = "preferred_race_lost"
++					}
++				}
+ 				cancel(errSmartDialRaceWon)
+ 				return proxies[result.proxyIndex], result.conn, result.connectTime, nil
+ 			}
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+index 350264ce4d4c467ce55e703bcb7ec1dda1d6d59d..2b6158b099731a35ceca0342ee59a9f05ae336e4 100644
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -150,13 +150,23 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 			ordered = append(ordered, p)
+ 		}
+ 	}
+-	selection := smartDialSelection{proxies: ordered, asnNumber: asn, externalReceipt: func(actual string) {
++	var trial *smartTrialDial
++	if view.Trial {
++		trial = &smartTrialDial{}
++	}
++	preferredNode := best.Name()
++	selection := smartDialSelection{proxies: ordered, asnNumber: asn, externalTrial: trial, externalReceipt: func(actual string) {
+ 		outcome := reason
+-		if actual != best.Name() {
++		fallback := actual != preferredNode
++		if fallback {
+ 			outcome = "preferred_dial_fallback"
+ 		}
+-		d := view.Receipt(actual, outcome, time.Now())
+-		d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, view.Trial, unweighted.Name(), weightedFirst, best.Name(), outcome)
++		now := time.Now()
++		d := view.Receipt(actual, outcome, now)
++		d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, view.Trial, unweighted.Name(), weightedFirst, preferredNode, outcome)
++		if trial != nil {
++			trial.addComparison(d.SelectionComparison, fallback)
++		}
+ 		if view.RequestPolicyVersion != "" {
+ 			d.SelectionComparison.FullRewardFirst = fullFirst.Name()
+ 		}
+diff --git a/adapter/outboundgroup/smart_selection.go b/adapter/outboundgroup/smart_selection.go
+index 6790874f750d451b41c45d4ec0c75638e87cddaa..6c8c4e1d765c5a77443ed9007bcc7cd12e7f4e42 100644
+--- a/adapter/outboundgroup/smart_selection.go
++++ b/adapter/outboundgroup/smart_selection.go
+@@ -47,6 +47,7 @@ type smartProxySelectionState struct {
+ 
+ type smartDialSelection struct {
+ 	externalReceipt  func(string)
++	externalTrial    *smartTrialDial
+ 	recovery         *smartHealthRetry
+ 	proxies          []C.Proxy
+ 	asnNumber        string
+diff --git a/adapter/outboundgroup/smart_trial_dial.go b/adapter/outboundgroup/smart_trial_dial.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..66977d5ad8e10c387c1e8e6839f9d64c2deeb240
+--- /dev/null
++++ b/adapter/outboundgroup/smart_trial_dial.go
+@@ -0,0 +1,58 @@
++package outboundgroup
++
++import (
++	"context"
++	"errors"
++	"net"
++	"time"
++
++	"github.com/metacubex/mihomo/component/smartexternal"
++)
++
++const (
++	smartTrialPreferredError    = "preferred_error"
++	smartTrialPreferredCooldown = "preferred_cooldown"
++)
++
++// Only the dial coordinator writes the observation. A TCP worker that is still
++// pending when another candidate wins cannot turn that receipt into a failure.
++type smartTrialDial struct {
++	startedAt, fallbackAt, finishedAt time.Time
++	preferredOutcome                  string
++	preferredAttempt                  *int64
++}
++
++func (t *smartTrialDial) recordPreferred(ctx context.Context, err error, elapsedMillis int64) {
++	t.preferredAttempt = &elapsedMillis
++	switch smartDialOutcome(ctx, err) {
++	case "connected":
++		t.preferredOutcome = ""
++	case "failed":
++		var timeout net.Error
++		t.preferredOutcome = smartTrialPreferredError
++		if errors.As(err, &timeout) && timeout.Timeout() {
++			t.preferredOutcome = "preferred_attempt_timeout"
++		}
++	case "attempt-deadline", "request-deadline":
++		t.preferredOutcome = "preferred_attempt_timeout"
++	case "canceled", "race-canceled":
++		t.preferredOutcome = "preferred_canceled"
++	case "candidate-cooling-down":
++		t.preferredOutcome = smartTrialPreferredCooldown
++	case "request-error":
++		t.preferredOutcome = "preferred_request_error"
++	}
++}
++
++func (t *smartTrialDial) addComparison(c *smartexternal.SelectionComparison, fallback bool) {
++	elapsed := t.finishedAt.Sub(t.startedAt).Milliseconds()
++	c.SelectionElapsedMillis = &elapsed
++	c.PreferredAttemptMillis = t.preferredAttempt
++	if fallback {
++		c.FallbackReason = t.preferredOutcome
++		if !t.fallbackAt.IsZero() {
++			elapsed := t.fallbackAt.Sub(t.startedAt).Milliseconds()
++			c.FallbackElapsedMillis = &elapsed
++		}
++	}
++}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+index 73518ff79128d0d69a607c0bb06a17d767012e2b..474bd531c971c796a91c51c1709ad7a72a85f4ff 100644
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -115,4 +115,8 @@ type SelectionComparison struct {
+ 	RankChanged            bool   `json:"rank_changed"`
+ 	PreferredNode          string `json:"preferred_node"`
+ 	NativePreferenceChange string `json:"native_preference_change"`
++	FallbackReason         string `json:"fallback_reason,omitempty"`
++	PreferredAttemptMillis *int64 `json:"preferred_attempt_ms,omitempty"`
++	FallbackElapsedMillis  *int64 `json:"fallback_elapsed_ms,omitempty"`
++	SelectionElapsedMillis *int64 `json:"selection_elapsed_ms,omitempty"`
+ }

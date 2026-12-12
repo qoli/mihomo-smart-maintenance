@@ -1,0 +1,147 @@
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+index 2b6158b099731a35ceca0342ee59a9f05ae336e4..c301d6f95ad3a7fbeb21f29a748d4924d5833148 100644
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -121,7 +121,7 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 				names = append(names, p.Name())
+ 			}
+ 		}
+-		target := smartexternal.Default.Challenger(view, names, incumbent)
++		target := smartexternal.Default.Challenger(view, names, incumbent, time.Now())
+ 		log.Debugln("[Smart] Relative trial choice: group=[%s] incumbent=[%s] alternative=[%s] candidates=%d", s.Name(), incumbent, target, len(names))
+ 		if target == "" {
+ 			return smartDialSelection{}, false
+@@ -166,6 +166,9 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 		d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, view.Trial, unweighted.Name(), weightedFirst, preferredNode, outcome)
+ 		if trial != nil {
+ 			trial.addComparison(d.SelectionComparison, fallback)
++			if !fallback || trial.preferredOutcome == smartTrialPreferredError {
++				smartexternal.Default.RecordTrialDial(view, preferredNode, !fallback, now)
++			}
+ 		}
+ 		if view.RequestPolicyVersion != "" {
+ 			d.SelectionComparison.FullRewardFirst = fullFirst.Name()
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+index 6218dac022888860cbc069e223e8a0bab400a0fb..14d945408077027c311196ae144d2164dc550991 100644
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -94,6 +94,7 @@ type trialState struct {
+ 	tried              map[string]uint64
+ 	lastRewardRevision uint64
+ 	confirmations      map[string]uint64
++	dialResults        map[string]trialDialResult
+ }
+ 
+ func (s *Store) indexRoutes(now time.Time) {
+@@ -125,6 +126,7 @@ type Selection struct {
+ 	CacheScopeAdvanced   bool
+ 	scope                Scope
+ 	serviceKey           string
++	trialScope           *trialState
+ 	CacheScope           string
+ 	Trial                bool
+ 	Request              uint64
+@@ -183,6 +185,9 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 		state.requests++
+ 		v.Request = state.requests
+ 		v.Trial = state.requests%10 == 0
++		if v.Trial {
++			v.trialScope = state
++		}
+ 	}
+ 	// A post-withdrawal request cannot inherit a pre-reward native winner.
+ 	if v.HasBonus {
+@@ -195,11 +200,11 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 
+ // Reserve the least recently tried eligible alternative. Unsampled paths get
+ // the first opportunity; the baseline still wins ordinary unscored requests.
+-func (s *Store) Challenger(v Selection, ordered []string, incumbent string) string {
++func (s *Store) Challenger(v Selection, ordered []string, incumbent string, now time.Time) string {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	state := s.trials[v.serviceKey]
+-	if s.policyDisabled || state == nil || v.scope.Identity != s.identity || v.Revision != s.snapshot.Revision {
++	if s.policyDisabled || !v.Trial || state == nil || state != v.trialScope || v.Revision != s.snapshot.Revision || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+ 		return ""
+ 	}
+ 	var chosen string
+@@ -207,7 +212,7 @@ func (s *Store) Challenger(v Selection, ordered []string, incumbent string) stri
+ 	var observed bool
+ 	var confirmation bool
+ 	for _, name := range ordered {
+-		if name == incumbent {
++		if name == incumbent || now.Before(state.dialResults[name].avoidUntil) {
+ 			continue
+ 		}
+ 		if e, ok := v.Entries[name]; ok && e.Eligibility != "eligible" {
+diff --git a/component/smartexternal/trial_dial.go b/component/smartexternal/trial_dial.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..2faa61c81ec01738986fd6cbe5df18a248bd6de2
+--- /dev/null
++++ b/component/smartexternal/trial_dial.go
+@@ -0,0 +1,65 @@
++package smartexternal
++
++import "time"
++
++const (
++	trialDialFailureWindow = 2 * time.Minute
++	trialDialAvoidance     = time.Minute
++	trialDialHistoryLimit  = 64
++)
++
++type trialDialResult struct {
++	at, avoidUntil time.Time
++	request        uint64
++	errors         int
++}
++
++// RecordTrialDial accepts a delivered trial preference or a confirmed preferred
++// transport error with a delivered alternative on the same request. Counts only
++// guide future Challenger calls within this Smart group and protocol.
++func (s *Store) RecordTrialDial(v Selection, node string, connected bool, now time.Time) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	state := v.trialScope
++	if s.policyDisabled || state == nil || s.trials[v.serviceKey] != state || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
++		return
++	}
++	if state.dialResults == nil {
++		state.dialResults = make(map[string]trialDialResult)
++	}
++	results := state.dialResults
++	for name, result := range results {
++		if !now.Before(result.at.Add(trialDialFailureWindow)) {
++			delete(results, name)
++		}
++	}
++	previous := results[node]
++	if v.Request <= previous.request {
++		return
++	}
++	if previous.request == 0 && len(results) >= trialDialHistoryLimit {
++		var oldest string
++		var first trialDialResult
++		for name, result := range results {
++			if first.request == 0 || result.at.Before(first.at) || result.at.Equal(first.at) && result.request < first.request {
++				oldest, first = name, result
++			}
++		}
++		delete(results, oldest)
++	}
++
++	if connected {
++		results[node] = trialDialResult{at: now, request: v.Request}
++		return
++	}
++	previous.request = v.Request
++	if !now.Before(previous.avoidUntil) {
++		previous.at = now
++		previous.errors++
++		if previous.errors >= 2 {
++			previous.avoidUntil = now.Add(trialDialAvoidance)
++			previous.errors = 0
++		}
++	}
++	results[node] = previous
++}

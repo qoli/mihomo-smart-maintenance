@@ -169,6 +169,9 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 	if !boosted.Applied || c1 == nil || c1.Trial || c1.UnweightedFirst != "native" || c1.WeightedFirst != "alternate" || !c1.RankChanged || c1.PreferredNode != boosted.Chains[0] || !c1.CacheScopeAdvanced || c1.NativePreferenceChange != "unknown" {
 		t.Fatalf("unexpected boosted comparison: %+v", c1)
 	}
+	if c1.FallbackReason != "" || c1.PreferredAttemptMillis != nil || c1.FallbackElapsedMillis != nil || c1.SelectionElapsedMillis != nil {
+		t.Fatal("ordinary rewarded dial acquired trial-only evidence", c1)
+	}
 	if boosted.Destination != m.Host || boosted.EntryID != proof.ID {
 		t.Fatal("request Host replaced evidence identity", boosted)
 	}

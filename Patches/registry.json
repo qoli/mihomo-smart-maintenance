@@ -775,5 +775,49 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0038-observe-trial-dial-fallbacks.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "為成功交付的 TCP／UDP 探索回執記錄首選結果、替補原因與階段耗時。",
+    "contracts": [
+      "SC-03",
+      "SC-09"
+    ],
+    "retire_when": "上游可在同一選中回執發出等價的 TCP／UDP 首選結果、競速區分和分段耗時，且資料面契約通過。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "adapter/outboundgroup/smart_trial_dial.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a38",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t29"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0039-avoid-repeated-trial-dial-errors.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "同一 Smart 群組及協定內，短暫略過重複確認傳輸錯誤的探索首選。",
+    "contracts": [
+      "SC-09"
+    ],
+    "retire_when": "上游提供等價且僅限探索的協定分離、時效及錯誤證據，且原生及獎勵選線契約通過。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_external_observation.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/trial_dial.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a39",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t29"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

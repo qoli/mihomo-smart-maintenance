@@ -10,7 +10,7 @@
     "status": "upstream-tracking-source",
     "reference_remote": "https://github.com/qoli/mihomo-Alpha.git",
     "reference_commit": "f8ce6e99286387496fc58f5b792f2cc9e2fc20d6",
-    "expected_tree": "4954c9a5f6deaddde83528cdac623bf5eddaabb4",
+    "expected_tree": "75de2b2ff4cbed2da9e81e26ed2e26656d7edad5",
     "excluded_reference_paths": [
       ".github/workflows/build.yml",
       "AGENTS.md",
@@ -45,7 +45,8 @@
       "SC-06",
       "SC-07",
       "DNS-01",
-      "SC-08"
+      "SC-08",
+      "SC-09"
     ],
     "pending_contracts": [
       "CI-01"

@@ -631,6 +631,8 @@
   "external-rewards": [
     {
       "argv": [
+        "env",
+        "MIHOMO_TRIAL_RECEIPTS_FIXTURE={output}/trial-receipts.json",
         "go",
         "test",
         "-buildvcs=false",

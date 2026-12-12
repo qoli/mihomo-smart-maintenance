@@ -30,3 +30,5 @@
 0035-log-relative-selection-comparison.patch
 0036-control-external-reward-policy.patch
 0037-scale-rewards-by-request-purpose.patch
+0038-observe-trial-dial-fallbacks.patch
+0039-avoid-repeated-trial-dial-errors.patch

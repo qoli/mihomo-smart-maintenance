@@ -601,3 +601,16 @@ cwd `/Volumes/Data/Github/localClash`。原始 rollout
 
 沿用 T25 的出口及協定共享，不以取證 Host 限制消費者。請求分類、倍率、可選群組限定及協議協商
 是本次實作選擇。既有排名紀錄缺少每個候選的原生權重，不能推算改用新倍率後的實際勝者。
+
+<a id="t29"></a>
+### T29 探索回退原因、耗時及協定分離
+
+Thread `01a267f5-0d7e-7dd2-8ace-699e89edd0b6`「優化 Smart 評分算法」，
+cwd `/Volumes/Data/Github/localClash`。2026-12-12 21:54:16（Asia/Shanghai）
+正式 router 的比較回報 TCP 有 64／693 筆選擇替補，UDP 有 28／85 筆，提出記錄回退原因及耗時，
+並分開評估 TCP、UDP 探索可靠性。22:13:20 使用者同意繼續。
+[觀測與提案](/Users/ronnie/.codex/sessions/2026/12/12/rollout-2026-12-12T09-54-02-01a267f5-0d7e-7dd2-8ace-699e89edd0b6.jsonl:3757)、
+[使用者決定](/Users/ronnie/.codex/sessions/2026/12/12/rollout-2026-12-12T09-54-02-01a267f5-0d7e-7dd2-8ace-699e89edd0b6.jsonl:3764)。
+
+回執欄位、將同次替補成功用於佐證、兩次錯誤門檻、時間窗口及記憶體上限是此次實作的選擇。
+本輪授權以程式修改和離線驗證為範圍。

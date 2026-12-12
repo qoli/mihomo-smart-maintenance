@@ -164,5 +164,23 @@
     "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。 回執可比較當次排名與可沿用的原生快取首選，未執行的原生競速勝者為未知。 選中回執提供全額與實際排名。縮放使原生選線接手時，request_policy_native 只記錄撥號前的排名，不能推論通道建立或應用效益。",
     "candidate_disposition": "new",
     "source_status": "implemented"
+  },
+  "SC-09": {
+    "behavior": "成功交付的 TCP／UDP 探索回執記錄首選結果及撥號耗時。替補成功仍使用 preferred_dial_fallback。只有首選返回明確傳輸錯誤且本次替補成功才納入探索的短期避讓，按 Smart 群組與協定區分。首選實際成功清除同一候選記錄。",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "adapter/outboundgroup/smart_trial_dial.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/trial_dial.go",
+      "component/smartexternal/wire.go"
+    ],
+    "known_limit": "回執描述代理通道或 UDP association 交付。TCP 競速落敗表示選定替補時尚未處理首選結果。取消、期限、請求政策錯誤與既有 UDP 冷卻不計入探索的失敗記錄。全筆未交付時沿用原有錯誤路徑。短期避讓只在記憶體中使用，完整產品價值仍待外部交付與實際流量驗收。",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t29",
+    "candidate_disposition": "new-user-authorized-behavior",
+    "source_status": "implemented",
+    "evidence_directory": ".runtime/sol-trial-verified-20261212"
   }
 }
