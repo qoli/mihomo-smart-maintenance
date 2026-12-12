@@ -1,0 +1,380 @@
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+index 58b85ed..350264c 100644
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -92,10 +92,15 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 	best := preferred[0]
+ 	unweighted := best
+ 	nativeMax := nativeWeight(best)
+-	weightedMax := nativeMax * (1 + view.Entries[best.Name()].EffectivePoints)
++	fullFirst := best
++	fullMax := nativeMax * (1 + view.Entries[best.Name()].EffectivePoints)
++	weightedMax := nativeMax * (1 + view.Bonus(best.Name()))
+ 	for _, p := range preferred[1:] {
+ 		base := nativeWeight(p)
+-		boosted := base * (1 + view.Entries[p.Name()].EffectivePoints)
++		boosted := base * (1 + view.Bonus(p.Name()))
++		if full := base * (1 + view.Entries[p.Name()].EffectivePoints); full > fullMax {
++			fullFirst, fullMax = p, full
++		}
+ 		if base > nativeMax {
+ 			unweighted, nativeMax = p, base
+ 		}
+@@ -107,7 +112,7 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 	reason := "relative_advantage"
+ 	if view.Trial {
+ 		incumbent := best.Name()
+-		if view.Entries[incumbent].EffectivePoints <= 0 && len(cached) > 0 {
++		if view.Bonus(incumbent) <= 0 && len(cached) > 0 {
+ 			incumbent = cached[0].Name()
+ 		}
+ 		names := make([]string, 0, len(preferred))
+@@ -123,7 +128,17 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 		}
+ 		best, _ = members.find(all, target)
+ 		reason = "alternative_trial"
+-	} else if best.Type() <= C.Smart || view.Entries[best.Name()].EffectivePoints <= 0 {
++	} else if best.Type() <= C.Smart || view.Bonus(best.Name()) <= 0 {
++		// The scaled winner has no bonus. Keep the native cache/election path
++		// untouched but retain a comparison when the full bonus would take over.
++		if view.RequestPolicyVersion != "" && fullFirst.Name() != weightedFirst && fullFirst.Type() > C.Smart && view.Entries[fullFirst.Name()].EffectivePoints > 0 {
++			d := view.NativeObservation(time.Now())
++			d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, false, unweighted.Name(), weightedFirst, "", d.WinnerRecheck)
++			d.SelectionComparison.FullRewardFirst = fullFirst.Name()
++			if raw, err := json.Marshal(d); err == nil {
++				log.Debugln("[SmartExternalReward] %s", raw)
++			}
++		}
+ 		return smartDialSelection{}, false
+ 	}
+ 	ordered := []C.Proxy{best}
+@@ -142,6 +157,9 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 		}
+ 		d := view.Receipt(actual, outcome, time.Now())
+ 		d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, view.Trial, unweighted.Name(), weightedFirst, best.Name(), outcome)
++		if view.RequestPolicyVersion != "" {
++			d.SelectionComparison.FullRewardFirst = fullFirst.Name()
++		}
+ 		if raw, err := json.Marshal(d); err == nil {
+ 			log.Debugln("[SmartExternalReward] %s", raw)
+ 		}
+diff --git a/component/smartexternal/request_policy.go b/component/smartexternal/request_policy.go
+new file mode 100644
+index 0000000..acb1f13
+--- /dev/null
++++ b/component/smartexternal/request_policy.go
+@@ -0,0 +1,66 @@
++package smartexternal
++
++import (
++	"golang.org/x/exp/slices"
++	"strings"
++)
++
++const RequestPolicyVersion = "request_purpose_v1"
++const MaxRequestPolicyRules = 128
++
++// RequestPolicy scales the bonus at selection time using the requesting
++// destination. It does not change the evidence attached to a reward entry.
++type RequestPolicy struct {
++	Version       string        `json:"version"`
++	DefaultFactor float64       `json:"default_factor"`
++	Rules         []RequestRule `json:"rules"`
++}
++
++type RequestRule struct {
++	Host    string  `json:"host"`
++	Match   string  `json:"match"`
++	Group   string  `json:"group,omitempty"`
++	Purpose string  `json:"purpose"`
++	Factor  float64 `json:"factor"`
++}
++
++// Match expects a validated policy and the request's group path from Smart
++// outward. The path excludes the exit node. A nil policy retains legacy scoring.
++func (p *RequestPolicy) Match(host string, groups []string) (purpose string, factor float64) {
++	if p == nil {
++		return "", 1
++	}
++	host = strings.ToLower(strings.TrimSuffix(host, "."))
++	var best *RequestRule
++	bestGroup := len(groups)
++	for i := range p.Rules {
++		rule := &p.Rules[i]
++		if host != rule.Host && (rule.Match != "suffix" || !strings.HasSuffix(host, "."+rule.Host)) {
++			continue
++		}
++		group := len(groups)
++		if rule.Group != "" {
++			group = slices.Index(groups, rule.Group)
++			if group < 0 {
++				continue
++			}
++		}
++		if best == nil || requestRulePrecedes(rule, group, best, bestGroup) {
++			best, bestGroup = rule, group
++		}
++	}
++	if best != nil {
++		return best.Purpose, best.Factor
++	}
++	return "general", p.DefaultFactor
++}
++
++func requestRulePrecedes(rule *RequestRule, group int, best *RequestRule, bestGroup int) bool {
++	if rule.Match != best.Match {
++		return rule.Match == "exact"
++	}
++	if len(rule.Host) != len(best.Host) {
++		return len(rule.Host) > len(best.Host)
++	}
++	return group < bestGroup
++}
+diff --git a/component/smartexternal/request_policy_validation.go b/component/smartexternal/request_policy_validation.go
+new file mode 100644
+index 0000000..608651b
+--- /dev/null
++++ b/component/smartexternal/request_policy_validation.go
+@@ -0,0 +1,54 @@
++package smartexternal
++
++import (
++	"errors"
++	"net/netip"
++	"strings"
++)
++
++// Bound the work performed under the selection lock. Rules come from the
++// publisher, never from observations, so a rejected policy fails the whole PUT.
++func (p *RequestPolicy) validate(mode string) error {
++	if p == nil {
++		return nil
++	}
++	validFactor := func(v float64) bool { return v > 0 && v <= 1 }
++	if mode != "apply" || p.Version != RequestPolicyVersion || !validFactor(p.DefaultFactor) || len(p.Rules) == 0 || len(p.Rules) > MaxRequestPolicyRules {
++		return errors.New("unsupported external reward request policy")
++	}
++	seen := make(map[[3]string]bool, len(p.Rules))
++	for _, r := range p.Rules {
++		switch r.Purpose {
++		case "general", "download", "media", "communication", "latency":
++		default:
++			return errors.New("unknown external reward request purpose")
++		}
++		key := [3]string{r.Host, r.Match, r.Group}
++		if seen[key] || (r.Match != "exact" && r.Match != "suffix") || !validRewardDomain(r.Host) || !validFactor(r.Factor) ||
++			len(r.Group) > 256 || strings.TrimSpace(r.Group) != r.Group || strings.ContainsAny(r.Group, "\x00\r\n") {
++			return errors.New("invalid or duplicate external reward request rule")
++		}
++		seen[key] = true
++	}
++	return nil
++}
++
++func validRewardDomain(host string) bool {
++	if len(host) > 253 || !strings.Contains(host, ".") {
++		return false
++	}
++	if _, err := netip.ParseAddr(host); err == nil {
++		return false
++	}
++	for _, label := range strings.Split(host, ".") {
++		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
++			return false
++		}
++		for _, c := range label {
++			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
++				return false
++			}
++		}
++	}
++	return true
++}
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+index 8470903..6218dac 100644
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -119,15 +119,18 @@ func (s *Store) indexRoutes(now time.Time) {
+ }
+ 
+ type Selection struct {
+-	CacheScopeAdvanced bool
+-	scope              Scope
+-	serviceKey         string
+-	CacheScope         string
+-	Trial              bool
+-	Request            uint64
+-	Revision           uint64
+-	Entries            map[string]EvaluatedEntry
+-	HasBonus           bool
++	RequestPolicyVersion string
++	RequestPurpose       string
++	RequestFactor        float64
++	CacheScopeAdvanced   bool
++	scope                Scope
++	serviceKey           string
++	CacheScope           string
++	Trial                bool
++	Request              uint64
++	Revision             uint64
++	Entries              map[string]EvaluatedEntry
++	HasBonus             bool
+ }
+ 
+ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection {
+@@ -144,6 +147,10 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 	// exit's weight. Keep the native cache key; share scores by exit/protocol.
+ 	v := Selection{scope: q, Revision: s.snapshot.Revision, Entries: map[string]EvaluatedEntry{}}
+ 	v.scope.Identity = s.identity
++	if p := s.snapshot.RequestPolicy; p != nil {
++		v.RequestPolicyVersion = p.Version
++		v.RequestPurpose, v.RequestFactor = p.Match(q.Host, q.Chains)
++	}
+ 	groups := q.Chains
+ 	if len(groups) > 1 {
+ 		groups = groups[:1]
+@@ -228,7 +235,29 @@ func (s *Store) Challenger(v Selection, ordered []string, incumbent string) stri
+ 	return chosen
+ }
+ 
++// Bonus scales only the additional weight for this request. Keep the
++// unscaled proof for comparison, revocation and subsequent requests.
++func (v Selection) Bonus(node string) float64 {
++	points := v.Entries[node].EffectivePoints
++	if v.RequestPolicyVersion != "" {
++		points *= v.RequestFactor
++	}
++	return points
++}
++
+ func (v Selection) Receipt(node, reason string, now time.Time) Decision {
+ 	e := v.Entries[node]
+-	return Decision{SchemaVersion: 1, Event: "external_reward_selected", At: now, CoreVersion: v.scope.CoreVersion, RuntimeID: v.scope.RuntimeID, ConfigurationID: v.scope.ConfigurationID, Revision: v.Revision, EntryID: e.ID, SourceIP: v.scope.SourceIP, Destination: v.scope.Host, Network: v.scope.Network, Chains: append([]string{node}, v.scope.Chains...), EffectivePoints: e.EffectivePoints, Eligibility: e.Eligibility, Applied: reason == "relative_advantage", WinnerRecheck: reason}
++	return Decision{SchemaVersion: 1, Event: "external_reward_selected", At: now, CoreVersion: v.scope.CoreVersion, RuntimeID: v.scope.RuntimeID, ConfigurationID: v.scope.ConfigurationID, Revision: v.Revision, EntryID: e.ID, SourceIP: v.scope.SourceIP, Destination: v.scope.Host, Network: v.scope.Network, Chains: append([]string{node}, v.scope.Chains...), RequestPolicyVersion: v.RequestPolicyVersion, RequestPurpose: v.RequestPurpose, RequestFactor: v.RequestFactor, EffectivePoints: v.Bonus(node), Eligibility: e.Eligibility, Applied: reason == "relative_advantage", WinnerRecheck: reason}
++}
++
++// NativeObservation records a pre-dial ranking change, never a successful
++// dial. The chain holds only the known groups, not a speculative exit.
++func (v Selection) NativeObservation(now time.Time) Decision {
++	return Decision{
++		SchemaVersion: SchemaVersion, Event: "external_reward_observed", At: now,
++		CoreVersion: v.scope.CoreVersion, RuntimeID: v.scope.RuntimeID, ConfigurationID: v.scope.ConfigurationID,
++		Revision: v.Revision, SourceIP: v.scope.SourceIP, Destination: v.scope.Host, Network: v.scope.Network,
++		Chains: v.scope.Chains, RequestPolicyVersion: v.RequestPolicyVersion, RequestPurpose: v.RequestPurpose,
++		RequestFactor: v.RequestFactor, WinnerRecheck: "request_policy_native",
++	}
+ }
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+index e3513a4..de007c4 100644
+--- a/component/smartexternal/store.go
++++ b/component/smartexternal/store.go
+@@ -51,6 +51,9 @@ func (s *Store) Replace(in Snapshot, now time.Time) error {
+ 	if in.SchemaVersion != SchemaVersion || !((in.Model == Model && in.Mode == "observe") || (in.Model == RelativeModel && in.Mode == "apply")) {
+ 		return errors.New("unsupported external reward model or mode")
+ 	}
++	if err := in.RequestPolicy.validate(in.Mode); err != nil {
++		return err
++	}
+ 	if in.Identity != s.identity {
+ 		return errors.New("external reward runtime or configuration identity changed")
+ 	}
+@@ -139,6 +142,10 @@ func (s *Store) Status(now time.Time) Status {
+ 	defer s.mu.Unlock()
+ 	s.prune(now)
+ 	out := Status{SchemaVersion: SchemaVersion, Model: Model, Mode: "observe", Identity: s.identity, Revision: s.snapshot.Revision, AsOf: s.snapshot.AsOf, EvaluatedAt: now, Entries: []EvaluatedEntry{}, Revocations: append([]Revocation{}, s.revocations...), ObservedMatches: s.observed}
++	out.SupportsRequestPolicy = true
++	if p := s.snapshot.RequestPolicy; p != nil {
++		out.RequestPolicyVersion = p.Version
++	}
+ 	out.SupportedModels = []string{Model, RelativeModel}
+ 	out.SnapshotMode = s.snapshot.Mode
+ 	if out.SnapshotMode == "" {
+@@ -200,23 +207,26 @@ type Scope struct {
+ 	Chains                                 []string
+ }
+ type Decision struct {
+-	SelectionComparison *SelectionComparison `json:"selection_comparison,omitempty"`
+-	SchemaVersion       int                  `json:"schema_version"`
+-	Event               string               `json:"event"`
+-	At                  time.Time            `json:"at"`
+-	CoreVersion         string               `json:"core_version"`
+-	RuntimeID           string               `json:"runtime_id"`
+-	ConfigurationID     string               `json:"configuration_id"`
+-	Revision            uint64               `json:"revision"`
+-	EntryID             string               `json:"entry_id"`
+-	SourceIP            string               `json:"source_ip"`
+-	Destination         string               `json:"destination"`
+-	Network             string               `json:"network"`
+-	Chains              []string             `json:"chains"`
+-	EffectivePoints     float64              `json:"effective_points"`
+-	Eligibility         string               `json:"eligibility"`
+-	Applied             bool                 `json:"applied"`
+-	WinnerRecheck       string               `json:"winner_recheck"`
++	RequestPolicyVersion string               `json:"request_policy_version,omitempty"`
++	RequestPurpose       string               `json:"request_purpose,omitempty"`
++	RequestFactor        float64              `json:"request_factor,omitempty"`
++	SelectionComparison  *SelectionComparison `json:"selection_comparison,omitempty"`
++	SchemaVersion        int                  `json:"schema_version"`
++	Event                string               `json:"event"`
++	At                   time.Time            `json:"at"`
++	CoreVersion          string               `json:"core_version"`
++	RuntimeID            string               `json:"runtime_id"`
++	ConfigurationID      string               `json:"configuration_id"`
++	Revision             uint64               `json:"revision"`
++	EntryID              string               `json:"entry_id"`
++	SourceIP             string               `json:"source_ip"`
++	Destination          string               `json:"destination"`
++	Network              string               `json:"network"`
++	Chains               []string             `json:"chains"`
++	EffectivePoints      float64              `json:"effective_points"`
++	Eligibility          string               `json:"eligibility"`
++	Applied              bool                 `json:"applied"`
++	WinnerRecheck        string               `json:"winner_recheck"`
+ }
+ 
+ func (s *Store) Observe(scope Scope, now time.Time) *Decision {
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+index e1e5215..73518ff 100644
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -54,9 +54,10 @@ type Revocation struct {
+ }
+ 
+ type Snapshot struct {
+-	SchemaVersion int    `json:"schema_version"`
+-	Model         string `json:"model"`
+-	Mode          string `json:"mode"`
++	RequestPolicy *RequestPolicy `json:"request_policy,omitempty"`
++	SchemaVersion int            `json:"schema_version"`
++	Model         string         `json:"model"`
++	Mode          string         `json:"mode"`
+ 	Identity
+ 	Revision     uint64    `json:"revision"`
+ 	BaseRevision uint64    `json:"base_revision"`
+@@ -71,11 +72,13 @@ type EvaluatedEntry struct {
+ }
+ 
+ type Status struct {
+-	SnapshotMode  string `json:"snapshot_mode"`
+-	SchemaVersion int    `json:"schema_version"`
+-	Model         string `json:"model"`
+-	Mode          string `json:"mode"`
+-	Applied       bool   `json:"applied"`
++	SupportsRequestPolicy bool   `json:"supports_request_policy,omitempty"`
++	RequestPolicyVersion  string `json:"request_policy_version,omitempty"`
++	SnapshotMode          string `json:"snapshot_mode"`
++	SchemaVersion         int    `json:"schema_version"`
++	Model                 string `json:"model"`
++	Mode                  string `json:"mode"`
++	Applied               bool   `json:"applied"`
+ 	Identity
+ 	Revision        uint64           `json:"revision"`
+ 	AsOf            time.Time        `json:"as_of"`
+@@ -102,6 +105,7 @@ func Invalidated(e Entry, r Revocation, now time.Time) bool {
+ // SelectionComparison describes one decision using the candidates and cache
+ // already inspected for this request. Rankings are pre-dial preferences.
+ type SelectionComparison struct {
++	FullRewardFirst        string `json:"full_reward_first,omitempty"`
+ 	Trial                  bool   `json:"trial"`
+ 	CacheState             string `json:"cache_state"`
+ 	CachedNode             string `json:"cached_node,omitempty"`

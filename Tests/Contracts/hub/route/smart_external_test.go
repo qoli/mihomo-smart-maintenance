@@ -51,4 +51,16 @@ func TestExternalRewardsControllerAuthenticationAndReadback(t *testing.T) {
 	if got = request(http.MethodPut, smartexternal.Path, snapshot, true); got.Code != http.StatusConflict {
 		t.Fatalf("apply accepted: %d", got.Code)
 	}
+
+	snapshot.Model = smartexternal.RelativeModel
+	snapshot.RequestPolicy = &smartexternal.RequestPolicy{Version: "request_purpose_v1", DefaultFactor: .5, Rules: []smartexternal.RequestRule{{Host: "app.example", Match: "exact", Purpose: "communication", Factor: .25}}}
+	got = request(http.MethodPut, smartexternal.Path, snapshot, true)
+	if !initial.SupportsRequestPolicy || got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &ack) != nil || ack.RequestPolicyVersion != "request_purpose_v1" {
+		t.Fatal("request policy negotiation", got.Code, got.Body.String())
+	}
+	snapshot.BaseRevision, snapshot.Revision = 2, 3
+	snapshot.RequestPolicy.Rules[0].Factor = 2
+	if got = request(http.MethodPut, smartexternal.Path, snapshot, true); got.Code != http.StatusConflict {
+		t.Fatal("invalid factor accepted", got.Code)
+	}
 }

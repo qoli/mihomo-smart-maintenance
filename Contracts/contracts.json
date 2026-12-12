@@ -136,7 +136,7 @@
     "evidence_directory": ".runtime/direct-clean-001"
   },
   "SC-08": {
-    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。 使用者的持久開關在啟動及重載時生效，發布快照無法切換開關。 Host 用於評分取證，既有 API 的 apply 權重按出口及協定供新請求使用，不要求匹配證據的 Host、來源、地址家族或上層網站群組。同一出口有多份證據時取當下最佳有效分，不累加或延長來源時效。",
+    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。 使用者的持久開關在啟動及重載時生效，發布快照無法切換開關。 Host 用於評分取證，既有 API 的 apply 權重按出口及協定供新請求使用，不要求匹配證據的 Host、來源、地址家族或上層網站群組。同一出口有多份證據時取當下最佳有效分，不累加或延長來源時效。 協商 request_purpose_v1 後，僅按請求 Host 和可選群組縮放加分，原生權重、輪試、撤銷與到期不變。無策略時仍使用全額。無效規則拒絕整份快照。",
     "watch_paths": [
       "adapter/adapter.go",
       "adapter/outboundgroup/smart.go",
@@ -148,6 +148,8 @@
       "adapter/outboundgroup/smart_udp_observation.go",
       "adapter/provider/provider.go",
       "component/smartexternal/policy.go",
+      "component/smartexternal/request_policy.go",
+      "component/smartexternal/request_policy_validation.go",
       "component/smartexternal/selection.go",
       "component/smartexternal/store.go",
       "component/smartexternal/wire.go",
@@ -159,7 +161,7 @@
       "tunnel/statistic/traffic_observation.go",
       "tunnel/tunnel.go"
     ],
-    "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。 回執可比較當次排名與可沿用的原生快取首選，未執行的原生競速勝者為未知。",
+    "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。 回執可比較當次排名與可沿用的原生快取首選，未執行的原生競速勝者為未知。 選中回執提供全額與實際排名。縮放使原生選線接手時，request_policy_native 只記錄撥號前的排名，不能推論通道建立或應用效益。",
     "candidate_disposition": "new",
     "source_status": "implemented"
   }

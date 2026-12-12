@@ -29,3 +29,4 @@
 0034-apply-relative-bandwidth-and-try-exits.patch
 0035-log-relative-selection-comparison.patch
 0036-control-external-reward-policy.patch
+0037-scale-rewards-by-request-purpose.patch

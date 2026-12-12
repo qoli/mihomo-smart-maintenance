@@ -752,5 +752,28 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0037-scale-rewards-by-request-purpose.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "依協商的請求用途規則縮放跨 Host 頻寬加分，保留原生候選與全額首選供觀測。",
+    "contracts": [
+      "SC-08"
+    ],
+    "retire_when": "上游具備等價的用途倍率、原子驗證、相容性與選線回執。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_external_observation.go",
+      "component/smartexternal/request_policy.go",
+      "component/smartexternal/request_policy_validation.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a37",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t28"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

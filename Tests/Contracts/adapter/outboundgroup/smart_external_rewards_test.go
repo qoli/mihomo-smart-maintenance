@@ -119,7 +119,7 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 	}
 	receipts := log.Subscribe()
 	defer log.UnSubscribe(receipts)
-	nextReceipt := func() smartexternal.Decision {
+	nextEvent := func(event string) smartexternal.Decision {
 		t.Helper()
 		timeout := time.After(3 * time.Second)
 		for {
@@ -133,7 +133,7 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 				if err := json.Unmarshal([]byte(raw), &d); err != nil {
 					t.Fatal(err)
 				}
-				if d.Event == "external_reward_selected" && d.RuntimeID == id.RuntimeID {
+				if d.Event == event && d.RuntimeID == id.RuntimeID && (event == "external_reward_selected" || d.WinnerRecheck == "request_policy_native") {
 					return d
 				}
 			case <-timeout:
@@ -142,6 +142,7 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 		}
 	}
 	request("alternate")
+	nextReceipt := func() smartexternal.Decision { return nextEvent("external_reward_selected") }
 	trial := nextReceipt()
 	c0 := trial.SelectionComparison
 	if trial.Applied || c0 == nil || !c0.Trial || c0.UnweightedFirst != "native" || c0.WeightedFirst != "native" || c0.RankChanged || c0.PreferredNode != "alternate" || c0.NativePreferenceChange != "not_applicable" {
@@ -171,6 +172,58 @@ func TestExternalRewardsRealDialTrialRewardAndWithdrawal(t *testing.T) {
 	if boosted.Destination != m.Host || boosted.EntryID != proof.ID {
 		t.Fatal("request Host replaced evidence identity", boosted)
 	}
+	// The same cross-host proof has full weight on a download and a
+	// smaller effect on control traffic. Keep the native candidates fixed.
+	snap.RequestPolicy = &smartexternal.RequestPolicy{Version: "request_purpose_v1", DefaultFactor: .5, Rules: []smartexternal.RequestRule{
+		{Host: "chat.example", Match: "exact", Purpose: "communication", Factor: .25},
+		{Host: "media.example", Match: "exact", Purpose: "media", Factor: 1},
+	}}
+	snap.BaseRevision, snap.Revision = 2, 3
+	snap.Entries[0].RawPoints, snap.Entries[0].Points = .02, .02
+	snap.Entries[1].RawPoints, snap.Entries[1].Points = .12, .12
+	if err := sm.Replace(snap, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	m.Host = "chat.example"
+	request("native")
+	chat := nextReceipt()
+	if chat.RequestFactor != .25 || chat.RequestPurpose != "communication" || chat.SelectionComparison == nil || chat.SelectionComparison.FullRewardFirst != "alternate" || chat.SelectionComparison.WeightedFirst != "native" || chat.EffectivePoints <= 0 || chat.EffectivePoints > .005 {
+		t.Fatal("purpose did not change the preference", chat, chat.SelectionComparison)
+	}
+	m.Host = "media.example"
+	request("alternate")
+	video := nextReceipt()
+	if video.RequestFactor != 1 || video.RequestPurpose != "media" || video.SelectionComparison == nil || video.SelectionComparison.FullRewardFirst != "alternate" || video.SelectionComparison.WeightedFirst != "alternate" {
+		t.Fatal("media lost its full reward", video)
+	}
+	snap.BaseRevision, snap.Revision = 3, 4
+	snap.Entries[0].RawPoints, snap.Entries[0].Points = 0, 0
+	if err := sm.Replace(snap, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	m.Host = "chat.example"
+	nativeMeta := m
+	choice, err := s.prepareDialSelection(ctx, &nativeMeta)
+	if err != nil || choice.externalReceipt != nil {
+		t.Fatal("expected native election", err)
+	}
+	note := nextEvent("external_reward_observed")
+	if note.Applied || note.EntryID != "" || note.RequestFactor != .25 || note.SelectionComparison == nil || note.SelectionComparison.FullRewardFirst != "alternate" || note.SelectionComparison.WeightedFirst != "native" || note.SelectionComparison.PreferredNode != "" || len(note.Chains) != 1 || note.Chains[0] != s.Name() {
+		t.Fatal("incorrect native observation", note)
+	}
+	stream, err := s.dialSelectedTCP(ctx, &nativeMeta, choice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.Close()
+	snap.RequestPolicy = nil
+	snap.BaseRevision, snap.Revision = 4, 5
+	snap.Entries[0].RawPoints, snap.Entries[0].Points = 0, 0
+	snap.Entries[1] = proof
+	if err := sm.Replace(snap, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	m.Host = "raw.githubusercontent.com"
 	sm.Revoke(id, smartexternal.Revocation{SourceIP: proof.SourceIP, Destination: proof.Hosts[0], Group: s.Name(), Node: "alternate", Network: "tcp", AddressFamily: "unknown", At: time.Now(), Until: time.Now().Add(time.Minute)})
 	// Both paths remain healthy. Even if native Smart chooses the same exit,
 	// the next request must run a new election without the withdrawn score.

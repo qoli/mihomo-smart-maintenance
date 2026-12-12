@@ -301,3 +301,90 @@ func TestExternalRewardsPolicySurvivesSnapshotsAndRestart(t *testing.T) {
 		t.Fatalf("enable without publisher: %+v %v", p, err)
 	}
 }
+
+func TestExternalRewardsRequestPolicySelection(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	p := rewardFixture(s, now)
+	p.Mode, p.Model = "apply", RelativeModel
+	p.Entries[0].RawPoints, p.Entries[0].Points = .8, .8
+	p.RequestPolicy = &RequestPolicy{Version: "request_purpose_v1", DefaultFactor: .5, Rules: []RequestRule{
+		{Host: "app.example", Match: "suffix", Purpose: "communication", Factor: .25},
+		{Host: "download.app.example", Match: "exact", Purpose: "download", Factor: 1},
+		{Host: "cdn.example", Match: "suffix", Group: "artifacts", Purpose: "download", Factor: 1},
+		{Host: "cdn.example", Match: "suffix", Purpose: "latency", Factor: .25},
+	}}
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	p.RequestPolicy.Rules[0].Factor = 1 // snapshotted rule table is owned by the store
+	when := now.Add(HalfLife)
+	state := s.Status(when)
+	if !state.SupportsRequestPolicy || state.RequestPolicyVersion != "request_purpose_v1" || state.Entries[0].EffectivePoints != .4 {
+		t.Fatal("request factor leaked into exit evidence", state)
+	}
+	q := Scope{Identity: s.Identity(), SourceIP: "192.0.2.99", Network: "tcp"}
+	for i, c := range []struct {
+		host, group, kind string
+		factor            float64
+	}{
+		{"APP.EXAMPLE.", "else", "communication", .25},
+		{"sub.app.example", "else", "communication", .25},
+		{"download.app.example", "else", "download", 1},
+		{"notapp.example", "else", "general", .5},
+		{"files.cdn.example", "else", "latency", .25},
+		{"files.cdn.example", "artifacts", "download", 1},
+		{"www.figma.com", "else", "general", .5},
+		{"", "else", "general", .5},
+		{"192.0.2.4", "else", "general", .5},
+		{"app.example", "else", "communication", .25},
+	} {
+		q.Host, q.Chains = c.host, []string{"smart", c.group}
+		v := s.Selection(context.Background(), q, when)
+		d := v.Receipt("exit", "relative_advantage", when)
+		if v.Trial != (i == 9) || !v.HasBonus || v.Bonus("exit") != .4*c.factor || d.EffectivePoints != v.Bonus("exit") || d.RequestPurpose != c.kind || d.RequestFactor != c.factor || d.RequestPolicyVersion != p.RequestPolicy.Version || d.EntryID != "proof" || d.Destination != c.host {
+			t.Fatalf("bad rule application: %q %+v", c.host, d)
+		}
+	}
+	p.RequestPolicy = nil
+	p.Revision, p.BaseRevision = 2, 1
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	v := s.Selection(context.Background(), q, when)
+	if v.Bonus("exit") != .4 || s.Status(when).RequestPolicyVersion != "" || v.Receipt("exit", "relative_advantage", when).RequestFactor != 0 {
+		t.Fatal("legacy publisher inherited request policy")
+	}
+}
+
+func TestExternalRewardsRejectInvalidRequestPolicyAtomically(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	p := rewardFixture(s, now)
+	p.Mode, p.Model = "apply", RelativeModel
+	p.Entries[0].RawPoints, p.Entries[0].Points = .4, .4
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	p.Revision, p.BaseRevision = 2, 1
+	for i, bad := range []func(*RequestPolicy){
+		func(p *RequestPolicy) { p.Version = "other" },
+		func(p *RequestPolicy) { p.DefaultFactor = 0 },
+		func(p *RequestPolicy) { p.Rules[0].Factor = 1.01 },
+		func(p *RequestPolicy) { p.Rules[0].Factor = math.NaN() },
+		func(p *RequestPolicy) { p.Rules[0].Host = "*.example.com" },
+		func(p *RequestPolicy) { p.Rules[0].Host = "example..com" },
+		func(p *RequestPolicy) { p.Rules[0].Host = "192.0.2.1" },
+		func(p *RequestPolicy) { p.Rules[0].Purpose = "unknown" },
+		func(p *RequestPolicy) { p.Rules[0].Match = "contains" },
+		func(p *RequestPolicy) { p.Rules = append(p.Rules, p.Rules[0]) },
+		func(p *RequestPolicy) { p.Rules[0].Group = "   " },
+		func(p *RequestPolicy) { p.Rules = nil },
+	} {
+		p.RequestPolicy = &RequestPolicy{Version: "request_purpose_v1", DefaultFactor: .5, Rules: []RequestRule{{Host: "example.com", Match: "exact", Purpose: "download", Factor: 1}}}
+		bad(p.RequestPolicy)
+		if err := s.Replace(p, now); err == nil || s.Status(now).Revision != 1 {
+			t.Fatalf("bad policy %d replaced prior snapshot", i)
+		}
+	}
+}
