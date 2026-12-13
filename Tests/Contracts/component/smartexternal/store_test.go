@@ -388,3 +388,64 @@ func TestExternalRewardsRejectInvalidRequestPolicyAtomically(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalRewardsScopeBeforeBestProof(t *testing.T) {
+	now := time.Now()
+	for _, kind := range []string{"unclassified_sustained", "unclassified_distinct_flows", "known_bandwidth", ""} {
+		s := NewStore()
+		snap := rewardFixture(s, now)
+		snap.Mode, snap.Model = "apply", RelativeModel
+		snap.RequestPolicy = &RequestPolicy{Version: RequestPolicyVersion, DefaultFactor: .5, Rules: []RequestRule{{Host: "media.test", Match: "exact", Purpose: "media", Factor: 1}}}
+		e := &snap.Entries[0]
+		e.EvidenceKind, e.Points, e.RawPoints = kind, .4, .4
+		if err := s.Replace(snap, now); err != nil {
+			t.Fatal(err)
+		}
+		if !s.Status(now).SupportsEvidenceScope {
+			t.Fatal("missing negotiation")
+		}
+		for _, tc := range []struct {
+			source, host string
+			factor       float64
+		}{
+			{"192.0.2.10", "WWW.FIGMA.COM.", 1}, {"192.0.2.99", "www.figma.com", .75}, {"192.0.2.10", "other.test", .5}, {"192.0.2.99", "other.test", 0},
+		} {
+			factor := tc.factor
+			if kind == "known_bandwidth" || kind == "" {
+				factor = 1
+			}
+			q := Scope{Identity: snap.Identity, SourceIP: tc.source, Host: tc.host, Network: "tcp", Chains: []string{"smart"}}
+			v := s.Selection(context.Background(), q, now)
+			p := v.PreferredEvidence("exit")
+			if p == nil || p.EntryID != "proof" || p.SameSource != (tc.source == e.SourceIP) || p.SameHost != (tc.host != "other.test") || p.ScopeFactor != factor || p.EffectivePoints != .2*factor || v.HasBonus != (factor > 0) {
+				t.Fatalf("kind=%s scope=%+v evidence=%+v", kind, tc, p)
+			}
+		}
+		if kind != "unclassified_sustained" {
+			continue
+		}
+		other := *e
+		other.ID, other.Hosts, other.Points, other.RawPoints = "other", []string{"other.test"}, .3, .3
+		other.EvidenceKind = "known_bandwidth"
+		snap.Entries = append(snap.Entries, other)
+		snap.BaseRevision, snap.Revision = 1, 2
+		if err := s.Replace(snap, now); err != nil {
+			t.Fatal(err)
+		}
+		q := Scope{Identity: snap.Identity, SourceIP: other.SourceIP, Host: "other.test", Network: "tcp", Chains: []string{"smart"}}
+		v := s.Selection(context.Background(), q, now.Add(HalfLife))
+		if v.Entries["exit"].ID != "other" || v.Bonus("exit") != .075 {
+			t.Fatalf("stronger scoped proof lost: %+v", v)
+		}
+		snap.BaseRevision, snap.Revision = 2, 3
+		snap.Entries[1].EvidenceKind = "typo"
+		if s.Replace(snap, now) == nil || s.Status(now).Revision != 2 {
+			t.Fatal("accepted unknown kind")
+		}
+		snap.Entries[1].EvidenceKind = "known_bandwidth"
+		snap.RequestPolicy = nil
+		if s.Replace(snap, now) == nil || s.Status(now).Revision != 2 {
+			t.Fatal("accepted scoped proof without policy")
+		}
+	}
+}

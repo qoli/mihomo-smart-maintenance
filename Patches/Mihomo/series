@@ -32,3 +32,5 @@
 0037-scale-rewards-by-request-purpose.patch
 0038-observe-trial-dial-fallbacks.patch
 0039-avoid-repeated-trial-dial-errors.patch
+0040-scope-unclassified-bandwidth-rewards.patch
+0041-cap-trial-head-start-and-report-ordinary-dials.patch

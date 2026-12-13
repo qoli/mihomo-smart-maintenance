@@ -819,5 +819,49 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0040-scope-unclassified-bandwidth-rewards.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "未分類帶寬證據先按請求來源及主機縮放，再選同出口最佳證據。",
+    "contracts": [
+      "SC-08"
+    ],
+    "retire_when": "上游支援協商證據類別、依請求範圍調整並保留已分類主機語意。",
+    "status": "implemented",
+    "watch_paths": [
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a40",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t30"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0041-cap-trial-head-start-and-report-ordinary-dials.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "TCP 探索首選獨佔時間上限兩秒，普通回執亦記錄計時、回退原因與原首選證據。",
+    "contracts": [
+      "SC-03",
+      "SC-08",
+      "SC-09"
+    ],
+    "retire_when": "上游支援相同探索等待限制、普通回退和原首選證據，且通過資料面測試。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "adapter/outboundgroup/smart_trial_dial.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a41",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t30"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

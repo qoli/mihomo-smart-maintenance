@@ -105,94 +105,119 @@ func TestExternalRewardsExplorationDialReceipts(t *testing.T) {
 		{name: "udp-cooldown", network: C.UDP, cooldown: true, reason: "preferred_cooldown"},
 	}
 	var sample []json.RawMessage
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			s, m, snapshot := newExternalTrialContract(t, tc.network)
-			native := trialContractProxy{Proxy: contractEchoProxy(t, "baseline")}
-			challenger := trialContractProxy{
-				Proxy: contractEchoProxy(t, "challenger"),
-				prepare: func(ctx context.Context) error {
-					if tc.wait {
-						<-ctx.Done()
-						return ctx.Err()
-					}
-					return tc.err
-				},
+	for _, ordinary := range []bool{false, true} {
+		for _, tc := range cases {
+			name := tc.name
+			if ordinary {
+				name = "ordinary-" + name
 			}
-			if tc.cooldown {
-				challenger.cooldown = func(m *C.Metadata) { denySmartUDPForTest(s, m, challenger.Name()) }
-			}
-			s.providerProxies = []C.Proxy{native, challenger}
-			advanceExternalTrialContract(t, &m, s.Name())
-
-			events := log.Subscribe()
-			defer log.UnSubscribe(events)
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			expectedNode, expectedRecheck := "challenger", "alternative_trial"
-			if tc.reason != "" {
-				expectedNode, expectedRecheck = "baseline", "preferred_dial_fallback"
-			}
-			if tc.network == C.TCP {
-				c, err := s.DialContext(ctx, &m)
-				if err != nil {
-					t.Fatal(err)
+			t.Run(name, func(t *testing.T) {
+				s, m, snapshot := newExternalTrialContract(t, tc.network)
+				native := trialContractProxy{Proxy: contractEchoProxy(t, "baseline")}
+				challenger := trialContractProxy{
+					Proxy: contractEchoProxy(t, "challenger"),
+					prepare: func(ctx context.Context) error {
+						if tc.wait {
+							<-ctx.Done()
+							return ctx.Err()
+						}
+						return tc.err
+					},
 				}
-				defer c.Close()
-				if c.Chains()[0] != expectedNode {
-					t.Fatalf("connected to %v, want %s", c.Chains(), expectedNode)
+				if tc.cooldown {
+					challenger.cooldown = func(m *C.Metadata) { denySmartUDPForTest(s, m, challenger.Name()) }
 				}
-				deadline, _ := ctx.Deadline()
-				_ = c.SetDeadline(deadline)
-				contractEcho(t, c, "trial payload")
-			} else {
-				pc, err := s.ListenPacketContext(ctx, &m)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer pc.Close()
-				if pc.Chains()[0] != expectedNode {
-					t.Fatalf("associated through %v, want %s", pc.Chains(), expectedNode)
-				}
-				assertSmartUDPReply(t, pc)
-			}
-
-			timeout := time.After(time.Second)
-			for {
-				select {
-				case line := <-events:
-					raw, ok := strings.CutPrefix(line.Payload, "[SmartExternalReward] ")
-					if !ok {
-						continue
-					}
-					var d smartexternal.Decision
-					if err := json.Unmarshal([]byte(raw), &d); err != nil {
+				s.providerProxies = []C.Proxy{native, challenger}
+				if ordinary {
+					now := time.Now()
+					snapshot.Revision, snapshot.BaseRevision, snapshot.AsOf = 2, 1, now
+					snapshot.RequestPolicy = &smartexternal.RequestPolicy{Version: smartexternal.RequestPolicyVersion, DefaultFactor: .5, Rules: []smartexternal.RequestRule{{Host: "media.test", Match: "exact", Purpose: "media", Factor: 1}}}
+					snapshot.Entries = []smartexternal.Entry{{ID: "scope", EvidenceKind: "unclassified_sustained", SourceIP: m.SrcIP.String(), Service: "bulk.test", Hosts: []string{"bulk.test"}, Network: tc.network.String(), AddressFamily: "unknown", Chains: []string{"challenger", s.Name()}, EvidenceStart: now, EvidenceAt: now, ExpiresAt: now.Add(smartexternal.Lifetime), Points: .8, RawPoints: .8}}
+					if err := smartexternal.Default.Replace(snapshot, now); err != nil {
 						t.Fatal(err)
 					}
-					if d.ConfigurationID != snapshot.ConfigurationID || d.Event != "external_reward_selected" {
-						continue
-					}
-					c := d.SelectionComparison
-					if d.SchemaVersion != 1 || d.Network != tc.network.String() || d.WinnerRecheck != expectedRecheck || d.Applied || d.EffectivePoints != 0 || len(d.Chains) != 2 || d.Chains[0] != expectedNode ||
-						c == nil || !c.Trial || c.PreferredNode != "challenger" || c.FallbackReason != tc.reason || c.SelectionElapsedMillis == nil || *c.SelectionElapsedMillis < 0 {
-						t.Fatalf("unexpected receipt: %s", raw)
-					}
-					if (c.PreferredAttemptMillis == nil) != (tc.reason == "preferred_race_lost") ||
-						(c.FallbackElapsedMillis == nil) != (tc.reason == "") {
-						t.Fatalf("attempt / fallback time presence disagrees with receipt: %s", raw)
-					}
-					for _, elapsed := range []*int64{c.PreferredAttemptMillis, c.FallbackElapsedMillis} {
-						if elapsed != nil && (*elapsed < 0 || *elapsed > *c.SelectionElapsedMillis) {
-							t.Fatalf("elapsed times out of order: %s", raw)
-						}
-					}
-					sample = append(sample, json.RawMessage(raw))
-					return
-				case <-timeout:
-					t.Fatal("missing trial receipt")
+				} else {
+					advanceExternalTrialContract(t, &m, s.Name())
 				}
-			}
-		})
+
+				events := log.Subscribe()
+				defer log.UnSubscribe(events)
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				expectedNode, expectedRecheck := "challenger", "alternative_trial"
+				if ordinary {
+					expectedRecheck = "relative_advantage"
+				}
+				if tc.reason != "" {
+					expectedNode, expectedRecheck = "baseline", "preferred_dial_fallback"
+				}
+				if tc.network == C.TCP {
+					c, err := s.DialContext(ctx, &m)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer c.Close()
+					if c.Chains()[0] != expectedNode {
+						t.Fatalf("connected to %v, want %s", c.Chains(), expectedNode)
+					}
+					deadline, _ := ctx.Deadline()
+					_ = c.SetDeadline(deadline)
+					contractEcho(t, c, "trial payload")
+				} else {
+					pc, err := s.ListenPacketContext(ctx, &m)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer pc.Close()
+					if pc.Chains()[0] != expectedNode {
+						t.Fatalf("associated through %v, want %s", pc.Chains(), expectedNode)
+					}
+					assertSmartUDPReply(t, pc)
+				}
+
+				timeout := time.After(time.Second)
+				for {
+					select {
+					case line := <-events:
+						raw, ok := strings.CutPrefix(line.Payload, "[SmartExternalReward] ")
+						if !ok {
+							continue
+						}
+						var d smartexternal.Decision
+						if err := json.Unmarshal([]byte(raw), &d); err != nil {
+							t.Fatal(err)
+						}
+						if d.ConfigurationID != snapshot.ConfigurationID || d.Event != "external_reward_selected" {
+							continue
+						}
+						c := d.SelectionComparison
+						if d.SchemaVersion != 1 || d.Network != tc.network.String() || d.WinnerRecheck != expectedRecheck || d.Applied != (ordinary && tc.reason == "") || (!d.Applied && d.EffectivePoints != 0) || len(d.Chains) != 2 || d.Chains[0] != expectedNode ||
+							c == nil || c.Trial == ordinary || c.PreferredNode != "challenger" || c.FallbackReason != tc.reason || c.SelectionElapsedMillis == nil || *c.SelectionElapsedMillis < 0 {
+							t.Fatalf("unexpected receipt: %s", raw)
+						}
+						if ordinary {
+							proof := c.PreferredEvidence
+							if proof == nil || proof.EntryID != "scope" || proof.Kind != "unclassified_sustained" || !proof.SameSource || proof.SameHost || proof.ScopeFactor != .5 || proof.EffectivePoints <= .18 || proof.EffectivePoints > .2 || d.Applied != (d.EntryID == "scope") {
+								t.Fatalf("lost original preference: %s", raw)
+							}
+						}
+						if (c.PreferredAttemptMillis == nil) != (tc.reason == "preferred_race_lost") ||
+							(c.FallbackElapsedMillis == nil) != (tc.reason == "") {
+							t.Fatalf("attempt / fallback time presence disagrees with receipt: %s", raw)
+						}
+						for _, elapsed := range []*int64{c.PreferredAttemptMillis, c.FallbackElapsedMillis} {
+							if elapsed != nil && (*elapsed < 0 || *elapsed > *c.SelectionElapsedMillis) {
+								t.Fatalf("elapsed times out of order: %s", raw)
+							}
+						}
+						sample = append(sample, json.RawMessage(raw))
+						return
+					case <-timeout:
+						t.Fatal("missing trial receipt")
+					}
+				}
+			})
+		}
 	}
 	if path := os.Getenv("MIHOMO_TRIAL_RECEIPTS_FIXTURE"); path != "" {
 		if t.Failed() {
@@ -240,7 +265,7 @@ func TestExternalRewardsExplorationAvoidancePreservesRewardedDial(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if selection.externalTrial != nil {
+	if selection.externalDial != nil {
 		t.Fatal("two confirmed errors failed to skip the next trial")
 	}
 	c, err := s.dialSelectedTCP(ctx, &actual, selection)
@@ -268,5 +293,23 @@ func TestExternalRewardsExplorationAvoidancePreservesRewardedDial(t *testing.T) 
 	defer c.Close()
 	if c.Chains()[0] != challenger.Name() {
 		t.Fatalf("trial-only avoidance blocked ordinary reward: %v", c.Chains())
+	}
+}
+
+func TestExternalRewardsTrialHeadStartOnly(t *testing.T) {
+	for _, tc := range []struct {
+		trial       bool
+		budget, cap time.Duration
+	}{{true, 8, 2}, {false, 8, 4}, {true, 2, 1}} {
+		ctx, cancel := context.WithTimeout(context.Background(), tc.budget*time.Second)
+		s := &Smart{}
+		sel := smartDialSelection{proxies: make([]C.Proxy, 2), externalReceipt: func(string) {}, externalDial: &smartRewardDial{exploration: tc.trial}}
+		deadline, _ := ctx.Deadline()
+		_, batches := s.preferredDialOrder(ctx, nil, sel)
+		after, _ := ctx.Deadline()
+		cancel()
+		if deadline != after || len(batches) != 2 || batches[0].end != 1 || batches[1].end != 2 || batches[0].wait > tc.cap*time.Second || batches[0].wait < tc.cap*time.Second-100*time.Millisecond {
+			t.Fatalf("unexpected schedule %+v for %+v", batches, tc)
+		}
 	}
 }

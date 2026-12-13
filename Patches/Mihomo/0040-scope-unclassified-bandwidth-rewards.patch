@@ -1,0 +1,171 @@
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+index 14d945408077027c311196ae144d2164dc550991..07a5f27ffee3f65a29cb62ee015cd894dab30338 100644
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"encoding/json"
+ 	"strconv"
++	"strings"
+ 	"sync"
+ 	"time"
+ 
+@@ -145,8 +146,8 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 		return Selection{}
+ 	}
+ 	key := routeKey(q.SourceIP, q.Host, q.Network, q.AddressFamily, q.Chains)
+-	// Host/source/family/policy labels describe evidence, not who may use an
+-	// exit's weight. Keep the native cache key; share scores by exit/protocol.
++	// Keep the native cache key. Only unclassified bandwidth proofs are
++	// discounted by request scope, before comparing proofs for an exit.
+ 	v := Selection{scope: q, Revision: s.snapshot.Revision, Entries: map[string]EvaluatedEntry{}}
+ 	v.scope.Identity = s.identity
+ 	if p := s.snapshot.RequestPolicy; p != nil {
+@@ -163,6 +164,10 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 			continue
+ 		}
+ 		proof := s.evaluate(e, now)
++		if e.EvidenceKind != "" && proof.EffectivePoints > 0 {
++			_, _, factor := evidenceScope(e, q)
++			proof.EffectivePoints *= factor
++		}
+ 		node := e.Chains[0]
+ 		old, present := v.Entries[node]
+ 		// Repeated evidence does not add rewards. Use the best currently valid
+@@ -240,8 +245,39 @@ func (s *Store) Challenger(v Selection, ordered []string, incumbent string, now
+ 	return chosen
+ }
+ 
++func evidenceScope(e Entry, q Scope) (source, host bool, factor float64) {
++	source = e.SourceIP != "" && e.SourceIP == q.SourceIP
++	host = len(e.Hosts) == 1 && strings.EqualFold(strings.TrimSuffix(e.Hosts[0], "."), strings.TrimSuffix(q.Host, "."))
++	factor = 1
++	if e.EvidenceKind == "unclassified_sustained" || e.EvidenceKind == "unclassified_distinct_flows" {
++		switch {
++		case source && host:
++		case host:
++			factor = .75
++		case source:
++			factor = .5
++		default:
++			factor = 0
++		}
++	}
++	return
++}
++
++func (v Selection) PreferredEvidence(node string) *PreferredEvidence {
++	e, ok := v.Entries[node]
++	if !ok {
++		return nil
++	}
++	source, host, factor := evidenceScope(e.Entry, v.scope)
++	kind := e.EvidenceKind
++	if kind == "" {
++		kind = "legacy"
++	}
++	return &PreferredEvidence{EntryID: e.ID, Kind: kind, SameSource: source, SameHost: host, ScopeFactor: factor, EffectivePoints: v.Bonus(node)}
++}
++
+ // Bonus scales only the additional weight for this request. Keep the
+-// unscaled proof for comparison, revocation and subsequent requests.
++// scope-adjusted proof for comparison, revocation and subsequent requests.
+ func (v Selection) Bonus(node string) float64 {
+ 	points := v.Entries[node].EffectivePoints
+ 	if v.RequestPolicyVersion != "" {
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+index de007c484aa98a8a6541323d25636126fff9c74f..58a419ba90a850b0bf9f88fca88816526d138e44 100644
+--- a/component/smartexternal/store.go
++++ b/component/smartexternal/store.go
+@@ -66,6 +66,15 @@ func (s *Store) Replace(in Snapshot, now time.Time) error {
+ 	ids := map[string]bool{}
+ 	scopes := map[string]bool{}
+ 	for _, e := range in.Entries {
++		switch e.EvidenceKind {
++		case "": // Legacy publishers and neutral entries.
++		case "known_bandwidth", "unclassified_sustained", "unclassified_distinct_flows":
++			if in.Mode != "apply" || in.RequestPolicy == nil {
++				return errors.New("scoped bandwidth evidence requires an apply request policy")
++			}
++		default:
++			return errors.New("unsupported bandwidth evidence kind")
++		}
+ 		ip, err := netip.ParseAddr(e.SourceIP)
+ 		if err != nil || ip.Unmap().String() != e.SourceIP || e.ID == "" || e.Service == "" || len(e.Hosts) != 1 || len(e.Chains) == 0 || e.Network != "tcp" && e.Network != "udp" || e.AddressFamily != "ipv4" && e.AddressFamily != "ipv6" && e.AddressFamily != "unknown" {
+ 			return errors.New("external reward lacks an exact source, target, protocol, address family or full chain")
+@@ -143,6 +152,7 @@ func (s *Store) Status(now time.Time) Status {
+ 	s.prune(now)
+ 	out := Status{SchemaVersion: SchemaVersion, Model: Model, Mode: "observe", Identity: s.identity, Revision: s.snapshot.Revision, AsOf: s.snapshot.AsOf, EvaluatedAt: now, Entries: []EvaluatedEntry{}, Revocations: append([]Revocation{}, s.revocations...), ObservedMatches: s.observed}
+ 	out.SupportsRequestPolicy = true
++	out.SupportsEvidenceScope = true
+ 	if p := s.snapshot.RequestPolicy; p != nil {
+ 		out.RequestPolicyVersion = p.Version
+ 	}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+index 474bd531c971c796a91c51c1709ad7a72a85f4ff..6b5a3a5f3166cf30bcf01099d672277c3c311241 100644
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -21,6 +21,7 @@ type Identity struct {
+ }
+ 
+ type Entry struct {
++	EvidenceKind     string    `json:"evidence_kind,omitempty"`
+ 	ConfirmationFlow uint64    `json:"confirmation_flow,omitempty"`
+ 	ID               string    `json:"id"`
+ 	SourceIP         string    `json:"source_ip"`
+@@ -72,6 +73,7 @@ type EvaluatedEntry struct {
+ }
+ 
+ type Status struct {
++	SupportsEvidenceScope bool   `json:"supports_evidence_scope,omitempty"`
+ 	SupportsRequestPolicy bool   `json:"supports_request_policy,omitempty"`
+ 	RequestPolicyVersion  string `json:"request_policy_version,omitempty"`
+ 	SnapshotMode          string `json:"snapshot_mode"`
+@@ -102,21 +104,33 @@ func Invalidated(e Entry, r Revocation, now time.Time) bool {
+ 	return e.SourceIP == r.SourceIP && e.Network == r.Network && e.AddressFamily == r.AddressFamily && slices.Contains(e.Hosts, r.Destination) && slices.Contains(e.Chains, r.Node) && slices.Contains(e.Chains, r.Group) && (e.EvidenceStart.Before(r.At) || now.Before(r.Until))
+ }
+ 
++// PreferredEvidence describes the original preference, even if another
++// exit won the dial. Never attach source IPs or evidence hosts to a receipt.
++type PreferredEvidence struct {
++	EntryID         string  `json:"entry_id"`
++	Kind            string  `json:"kind"`
++	SameSource      bool    `json:"same_source"`
++	SameHost        bool    `json:"same_host"`
++	ScopeFactor     float64 `json:"scope_factor"`
++	EffectivePoints float64 `json:"effective_points"`
++}
++
+ // SelectionComparison describes one decision using the candidates and cache
+ // already inspected for this request. Rankings are pre-dial preferences.
+ type SelectionComparison struct {
+-	FullRewardFirst        string `json:"full_reward_first,omitempty"`
+-	Trial                  bool   `json:"trial"`
+-	CacheState             string `json:"cache_state"`
+-	CachedNode             string `json:"cached_node,omitempty"`
+-	CacheScopeAdvanced     bool   `json:"cache_scope_advanced"`
+-	UnweightedFirst        string `json:"unweighted_first"`
+-	WeightedFirst          string `json:"weighted_first"`
+-	RankChanged            bool   `json:"rank_changed"`
+-	PreferredNode          string `json:"preferred_node"`
+-	NativePreferenceChange string `json:"native_preference_change"`
+-	FallbackReason         string `json:"fallback_reason,omitempty"`
+-	PreferredAttemptMillis *int64 `json:"preferred_attempt_ms,omitempty"`
+-	FallbackElapsedMillis  *int64 `json:"fallback_elapsed_ms,omitempty"`
+-	SelectionElapsedMillis *int64 `json:"selection_elapsed_ms,omitempty"`
++	PreferredEvidence      *PreferredEvidence `json:"preferred_evidence,omitempty"`
++	FullRewardFirst        string             `json:"full_reward_first,omitempty"`
++	Trial                  bool               `json:"trial"`
++	CacheState             string             `json:"cache_state"`
++	CachedNode             string             `json:"cached_node,omitempty"`
++	CacheScopeAdvanced     bool               `json:"cache_scope_advanced"`
++	UnweightedFirst        string             `json:"unweighted_first"`
++	WeightedFirst          string             `json:"weighted_first"`
++	RankChanged            bool               `json:"rank_changed"`
++	PreferredNode          string             `json:"preferred_node"`
++	NativePreferenceChange string             `json:"native_preference_change"`
++	FallbackReason         string             `json:"fallback_reason,omitempty"`
++	PreferredAttemptMillis *int64             `json:"preferred_attempt_ms,omitempty"`
++	FallbackElapsedMillis  *int64             `json:"fallback_elapsed_ms,omitempty"`
++	SelectionElapsedMillis *int64             `json:"selection_elapsed_ms,omitempty"`
+ }

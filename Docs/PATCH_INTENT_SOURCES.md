@@ -614,3 +614,13 @@ cwd `/Volumes/Data/Github/localClash`。2026-12-12 21:54:16（Asia/Shanghai）
 
 回執欄位、將同次替補成功用於佐證、兩次錯誤門檻、時間窗口及記憶體上限是此次實作的選擇。
 本輪授權以程式修改和離線驗證為範圍。
+
+<a id="t30"></a>
+### T30 未分類加分範圍與普通回退診斷
+
+Thread `01a267f5-0d7e-7dd2-8ace-699e89edd0b6`「優化 Smart 評分算法」，
+cwd `/Volumes/Data/Github/localClash`。2026-12-13（Asia/Shanghai）
+[09:29:23 的觀測與建議](/Users/ronnie/.codex/sessions/2026/12/12/rollout-2026-12-12T09-54-02-01a267f5-0d7e-7dd2-8ace-699e89edd0b6.jsonl:5593)
+指出未分類加分跨主機及 TCP 探索後備等待過長，
+[09:30:41 使用者要求完成 P0、P1](/Users/ronnie/.codex/sessions/2026/12/12/rollout-2026-12-12T09-54-02-01a267f5-0d7e-7dd2-8ace-699e89edd0b6.jsonl:5600)。
+兩項均不匹配時採提案範圍下限 0，欄位及能力協商為本輪實作選擇。
