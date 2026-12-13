@@ -121,3 +121,69 @@ func TestExternalRewardsTrialDialHistoryIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalRewardsUDPTimeoutHistory(t *testing.T) {
+	s, p := newTrialDialStore(t)
+	start := p.AsOf
+	advance := func(offset time.Duration, group, network string) Selection {
+		s.ResetConfiguration()
+		p.Identity, p.AsOf = s.Identity(), start.Add(offset)
+		if err := s.Replace(p, p.AsOf); err != nil {
+			t.Fatal(err)
+		}
+		return reserveTrialDial(t, s, Scope{Identity: p.Identity, Network: network, Chains: []string{group}}, p.AsOf, "challenger")
+	}
+	check := func(v Selection, endpoint string, want bool) {
+		t.Helper()
+		ids := map[string]string{"renamed": endpoint, "other": "different"}
+		got, count := s.ChallengerWithEndpoints(v, []string{"renamed", "other"}, "", p.AsOf, ids)
+		if want && (got != "other" || count != 1) || !want && (got != "renamed" || count != 0) {
+			t.Fatalf("chosen %q deferred %d want delay %v", got, count, want)
+		}
+		if got, n := s.ChallengerWithEndpoints(v, []string{"renamed"}, "", p.AsOf, ids); got != "renamed" || n != 0 {
+			t.Fatal("last eligible path lost")
+		}
+	}
+	const timeout = "preferred_attempt_timeout"
+	var stale Selection
+	for i := 0; i < 3; i++ {
+		v := advance(time.Duration(i)*30*time.Minute, "g", "udp")
+		check(v, "A", false)
+		s.RecordUDPTrial(v, "A", "B", timeout, p.AsOf)
+		s.RecordUDPTrial(v, "A", "B", timeout, p.AsOf)
+		stale = v
+	}
+	check(advance(61*time.Minute, "g", "tcp"), "A", false)
+	check(advance(62*time.Minute, "different", "udp"), "A", false)
+	check(advance(63*time.Minute, "g", "udp"), "changed", false)
+	v := advance(64*time.Minute, "g", "udp")
+	s.RecordUDPTrial(stale, "A", "A", "", p.AsOf)
+	check(v, "A", true)
+	check(advance(2*time.Hour, "g", "udp"), "A", false)
+	v = advance(121*time.Minute, "g", "udp")
+	s.RecordUDPTrial(v, "A", "B", timeout, p.AsOf)
+	v = advance(122*time.Minute, "g", "udp")
+	check(v, "A", true)
+	newer := reserveTrialDial(t, s, Scope{Identity: p.Identity, Network: "udp", Chains: []string{"g"}}, p.AsOf, "challenger")
+	s.RecordUDPTrial(newer, "B", "A", timeout, p.AsOf)
+	s.RecordUDPTrial(v, "A", "B", timeout, p.AsOf)
+	check(advance(123*time.Minute, "g", "udp"), "A", false)
+}
+
+func TestExternalRewardsUDPHistoryBoundAndIsolation(t *testing.T) {
+	s, p := newTrialDialStore(t)
+	scope := Scope{Identity: p.Identity, Network: "udp", Chains: []string{"g"}}
+	for _, reason := range []string{"preferred_canceled", "preferred_cooldown", "preferred_request_error", "preferred_race_lost", "preferred_error"} {
+		v := reserveTrialDial(t, s, scope, p.AsOf, "challenger")
+		s.RecordUDPTrial(v, "a", "b", reason, p.AsOf)
+		if !s.udpHistory[udpTrialKey{v.serviceKey, "a"}].timeouts[2].IsZero() {
+			t.Fatal(reason)
+		}
+	}
+	for i := 1; i <= udpTrialLimit+1; i++ {
+		s.updateUDPTrial(udpTrialKey{"isolation", strconv.Itoa(i)}, uint64(i), true, p.AsOf)
+	}
+	if len(s.udpHistory) != udpTrialLimit {
+		t.Fatal(len(s.udpHistory))
+	}
+}

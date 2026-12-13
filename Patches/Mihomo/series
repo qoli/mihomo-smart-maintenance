@@ -34,3 +34,4 @@
 0039-avoid-repeated-trial-dial-errors.patch
 0040-scope-unclassified-bandwidth-rewards.patch
 0041-cap-trial-head-start-and-report-ordinary-dials.patch
+0042-deprioritize-repeated-udp-trial-timeouts.patch

@@ -863,5 +863,31 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0042-deprioritize-repeated-udp-trial-timeouts.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "按群組和訂閱端點跨配置降低重複 UDP 探索超時者的優先度，保留唯一候選。",
+    "contracts": [
+      "SC-09"
+    ],
+    "retire_when": "上游提供同等的端點隔離、超時歷史及可觀測的探索降序。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/adapter.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/parser.go",
+      "adapter/udp_trial_id.go",
+      "component/smartexternal/policy.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/udp_trial.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a42",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t31"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

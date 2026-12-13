@@ -1,0 +1,301 @@
+diff --git a/adapter/adapter.go b/adapter/adapter.go
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -52,7 +52,8 @@
+ }
+ 
+ type Proxy struct {
+-	healthMu sync.Mutex // Serialize delayed publications with ordinary samples.
++	udpTrialID string
++	healthMu   sync.Mutex // Serialize delayed publications with ordinary samples.
+ 	C.ProxyAdapter
+ 	alive   atomic.Bool
+ 	history *queue.Queue[C.DelayHistory]
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -110,6 +110,8 @@
+ 	}
+ 	weightedFirst := best.Name()
+ 	reason := "relative_advantage"
++	var endpoints map[string]string
++	var deferred int
+ 	if view.Trial {
+ 		incumbent := best.Name()
+ 		if view.Bonus(incumbent) <= 0 && len(cached) > 0 {
+@@ -121,7 +123,16 @@
+ 				names = append(names, p.Name())
+ 			}
+ 		}
+-		target := smartexternal.Default.Challenger(view, names, incumbent, time.Now())
++		if metadata.NetWork == C.UDP {
++			endpoints = make(map[string]string, len(fresh))
++			for _, p := range fresh {
++				if id, ok := p.(interface{ UDPTrialID() string }); ok {
++					endpoints[p.Name()] = id.UDPTrialID()
++				}
++			}
++		}
++		target, count := smartexternal.Default.ChallengerWithEndpoints(view, names, incumbent, time.Now(), endpoints)
++		deferred = count
+ 		log.Debugln("[Smart] Relative trial choice: group=[%s] incumbent=[%s] alternative=[%s] candidates=%d", s.Name(), incumbent, target, len(names))
+ 		if target == "" {
+ 			return smartDialSelection{}, false
+@@ -163,6 +174,11 @@
+ 		d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, view.Trial, unweighted.Name(), weightedFirst, preferredNode, outcome)
+ 		receipt.addComparison(d.SelectionComparison, fallback)
+ 		d.SelectionComparison.PreferredEvidence = view.PreferredEvidence(preferredNode)
++		if endpoints != nil {
++			c := d.SelectionComparison
++			c.UDPPreferredID, c.UDPWinnerID, c.UDPDeprioritized = endpoints[preferredNode], endpoints[actual], deferred
++			smartexternal.Default.RecordUDPTrial(view, c.UDPPreferredID, c.UDPWinnerID, c.FallbackReason, now)
++		}
+ 		if view.Trial && (!fallback || receipt.preferredOutcome == smartTrialPreferredError) {
+ 			smartexternal.Default.RecordTrialDial(view, preferredNode, !fallback, now)
+ 		}
+diff --git a/adapter/parser.go b/adapter/parser.go
+--- a/adapter/parser.go
++++ b/adapter/parser.go
+@@ -248,7 +248,9 @@
+ 	}
+ 
+ 	proxy = outbound.NewAutoCloseProxyAdapter(proxy)
+-	return NewProxy(proxy), nil
++	p := NewProxy(proxy)
++	p.udpTrialID = udpTrialIdentity(mapping, opt.ProviderName)
++	return p, nil
+ }
+ 
+ type proxyOption struct {
+diff --git a/adapter/udp_trial_id.go b/adapter/udp_trial_id.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/udp_trial_id.go
+@@ -0,0 +1,45 @@
++package adapter
++
++import (
++	"crypto/hmac"
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++)
++
++// Keep receipt identifiers unlinkable across process restarts. No addresses,
++// credentials or reusable hashes of credentials are exported.
++var udpTrialSecret = func() []byte {
++	var key [32]byte
++	if _, err := rand.Read(key[:]); err != nil {
++		return nil
++	}
++	return key[:]
++}()
++
++func (p *Proxy) UDPTrialID() string { return p.udpTrialID }
++
++func udpTrialIdentity(mapping map[string]any, provider string) string {
++	source, _ := mapping["x-localclash-source"].(string)
++	server, _ := mapping["server"].(string)
++	if len(udpTrialSecret) == 0 || len(source) != 64 || server == "" || mapping["port"] == nil {
++		return ""
++	}
++	if _, err := hex.DecodeString(source); err != nil {
++		return ""
++	}
++	// Include transport options and credentials so a reused address or name
++	// cannot inherit the previous endpoint's failures.
++	options := make(map[string]any, len(mapping))
++	for key, value := range mapping {
++		if key != "name" {
++			options[key] = value
++		}
++	}
++	mac := hmac.New(sha256.New, udpTrialSecret)
++	if err := json.NewEncoder(mac).Encode([]any{provider, options}); err != nil {
++		return ""
++	}
++	return hex.EncodeToString(mac.Sum(nil)[:16])
++}
+diff --git a/component/smartexternal/policy.go b/component/smartexternal/policy.go
+--- a/component/smartexternal/policy.go
++++ b/component/smartexternal/policy.go
+@@ -36,5 +36,8 @@
+ 		err = fmt.Errorf("external reward policy must be a JSON boolean")
+ 	}
+ 	s.policyDisabled = !enabled
++	if !enabled {
++		s.udpHistory = nil
++	}
+ 	return Policy{Applied: enabled, Revision: s.snapshot.Revision}, err
+ }
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -121,6 +121,7 @@
+ }
+ 
+ type Selection struct {
++	udpOrder             uint64
+ 	RequestPolicyVersion string
+ 	RequestPurpose       string
+ 	RequestFactor        float64
+@@ -192,6 +193,10 @@
+ 		v.Trial = state.requests%10 == 0
+ 		if v.Trial {
+ 			v.trialScope = state
++			if q.Network == "udp" && len(groups) > 0 && groups[0] != "" {
++				s.udpOrder++
++				v.udpOrder = s.udpOrder
++			}
+ 		}
+ 	}
+ 	// A post-withdrawal request cannot inherit a pre-reward native winner.
+@@ -206,12 +211,21 @@
+ // Reserve the least recently tried eligible alternative. Unsampled paths get
+ // the first opportunity; the baseline still wins ordinary unscored requests.
+ func (s *Store) Challenger(v Selection, ordered []string, incumbent string, now time.Time) string {
++	chosen, _ := s.ChallengerWithEndpoints(v, ordered, incumbent, now, nil)
++	return chosen // no endpoint tracking
++}
++
++// A delayed candidate is still usable if every eligible alternative is delayed.
++// Within each tier the normal confirmation and rotation rules apply.
++func (s *Store) ChallengerWithEndpoints(v Selection, ordered []string, incumbent string, now time.Time, endpoints map[string]string) (string, int) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	state := s.trials[v.serviceKey]
+ 	if s.policyDisabled || !v.Trial || state == nil || state != v.trialScope || v.Revision != s.snapshot.Revision || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+-		return ""
+-	}
++		return "", 0
++	}
++	var delayed bool
++	deferred := 0
+ 	var chosen string
+ 	var last uint64
+ 	var observed bool
+@@ -223,10 +237,18 @@
+ 		if e, ok := v.Entries[name]; ok && e.Eligibility != "eligible" {
+ 			continue
+ 		}
++		slow := v.udpOrder != 0 && s.udpHistory[udpTrialKey{v.serviceKey, endpoints[name]}].delayed(now)
++		if slow {
++			deferred++
++		}
++		if chosen != "" && !delayed && slow {
++			continue
++		}
+ 		n := state.tried[name]
+ 		e, sampled := v.Entries[name]
+ 		confirm := sampled && e.ConfirmationFlow > state.confirmations[name]
+-		if chosen == "" || (!confirmation && confirm) || (confirmation == confirm && (n < last || (n == last && observed && !sampled))) {
++		if chosen == "" || (delayed && !slow) || (!confirmation && confirm) || (confirmation == confirm && (n < last || (n == last && observed && !sampled))) {
++			delayed = slow
+ 			confirmation = confirm
+ 			observed = sampled
+ 			chosen = name
+@@ -242,7 +264,10 @@
+ 			state.confirmations[chosen] = v.Entries[chosen].ConfirmationFlow
+ 		}
+ 	}
+-	return chosen
++	if delayed {
++		deferred = 0
++	}
++	return chosen, deferred
+ }
+ 
+ func evidenceScope(e Entry, q Scope) (source, host bool, factor float64) {
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+--- a/component/smartexternal/store.go
++++ b/component/smartexternal/store.go
+@@ -20,6 +20,9 @@
+ 
+ // Snapshots are atomically replaced. Relative decisions are ephemeral.
+ type Store struct {
++	// Survives ResetConfiguration only within this process.
++	udpOrder       uint64
++	udpHistory     map[udpTrialKey]udpTrialHistory
+ 	mu             sync.Mutex
+ 	policyDisabled bool
+ 	identity       Identity
+diff --git a/component/smartexternal/udp_trial.go b/component/smartexternal/udp_trial.go
+new file mode 100644
+--- /dev/null
++++ b/component/smartexternal/udp_trial.go
+@@ -0,0 +1,61 @@
++package smartexternal
++
++import "time"
++
++const (
++	udpTrialWindow = 2 * time.Hour
++	udpTrialLimit  = 512 // across all groups, including success watermarks
++)
++
++type udpTrialKey struct{ service, endpoint string }
++type udpTrialHistory struct {
++	order    uint64
++	timeouts [3]time.Time
++}
++
++func (h udpTrialHistory) delayed(now time.Time) bool {
++	return !h.timeouts[0].IsZero() && now.Before(h.timeouts[0].Add(udpTrialWindow))
++}
++
++// Only the UDP trial coordinator calls this after delivering a channel.
++// A newer successful preference or alternate also clears prior timeouts.
++// Keep ordering across reloads, but reject late results from old snapshots.
++func (s *Store) RecordUDPTrial(v Selection, preferred, winner, reason string, now time.Time) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if v.udpOrder == 0 || v.trialScope == nil || s.policyDisabled || s.trials[v.serviceKey] != v.trialScope || s.snapshot.Mode != "apply" || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
++		return
++	}
++	if preferred != winner && (reason == "preferred_attempt_timeout" || reason == "preferred_error") {
++		s.updateUDPTrial(udpTrialKey{v.serviceKey, preferred}, v.udpOrder, reason == "preferred_attempt_timeout", now)
++	}
++	s.updateUDPTrial(udpTrialKey{v.serviceKey, winner}, v.udpOrder, false, now)
++}
++
++func (s *Store) updateUDPTrial(k udpTrialKey, order uint64, timeout bool, now time.Time) {
++	if k.endpoint == "" {
++		return
++	}
++	if s.udpHistory == nil {
++		s.udpHistory = make(map[udpTrialKey]udpTrialHistory)
++	}
++	h, exists := s.udpHistory[k]
++	if order <= h.order {
++		return
++	}
++	if !exists && len(s.udpHistory) >= udpTrialLimit {
++		var oldest udpTrialKey
++		var first uint64
++		for key, prev := range s.udpHistory {
++			if first == 0 || prev.order < first {
++				oldest, first = key, prev.order
++			}
++		}
++		delete(s.udpHistory, oldest)
++	}
++	next := udpTrialHistory{order: order}
++	if timeout {
++		next.timeouts = [3]time.Time{h.timeouts[1], h.timeouts[2], now}
++	}
++	s.udpHistory[k] = next
++}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -118,6 +118,9 @@
+ // SelectionComparison describes one decision using the candidates and cache
+ // already inspected for this request. Rankings are pre-dial preferences.
+ type SelectionComparison struct {
++	UDPPreferredID         string             `json:"udp_preferred_id,omitempty"`
++	UDPWinnerID            string             `json:"udp_winner_id,omitempty"`
++	UDPDeprioritized       int                `json:"udp_deprioritized,omitempty"`
+ 	PreferredEvidence      *PreferredEvidence `json:"preferred_evidence,omitempty"`
+ 	FullRewardFirst        string             `json:"full_reward_first,omitempty"`
+ 	Trial                  bool               `json:"trial"`

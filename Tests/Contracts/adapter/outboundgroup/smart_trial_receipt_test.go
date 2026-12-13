@@ -24,6 +24,8 @@ type trialContractProxy struct {
 	cooldown func(*C.Metadata)
 }
 
+func (p trialContractProxy) UDPTrialID() string { return "id-" + p.Name() }
+
 func (p trialContractProxy) SupportUDP() bool { return true }
 
 func (p trialContractProxy) DialContext(ctx context.Context, m *C.Metadata) (C.Conn, error) {
@@ -194,6 +196,13 @@ func TestExternalRewardsExplorationDialReceipts(t *testing.T) {
 						if d.SchemaVersion != 1 || d.Network != tc.network.String() || d.WinnerRecheck != expectedRecheck || d.Applied != (ordinary && tc.reason == "") || (!d.Applied && d.EffectivePoints != 0) || len(d.Chains) != 2 || d.Chains[0] != expectedNode ||
 							c == nil || c.Trial == ordinary || c.PreferredNode != "challenger" || c.FallbackReason != tc.reason || c.SelectionElapsedMillis == nil || *c.SelectionElapsedMillis < 0 {
 							t.Fatalf("unexpected receipt: %s", raw)
+						}
+						if tc.network == C.UDP && !ordinary {
+							if c.UDPPreferredID != "id-challenger" || c.UDPWinnerID != "id-"+expectedNode {
+								t.Fatal("missing UDP trial identity")
+							}
+						} else if c.UDPPreferredID != "" || c.UDPWinnerID != "" {
+							t.Fatal("outside UDP trials")
 						}
 						if ordinary {
 							proof := c.PreferredEvidence
