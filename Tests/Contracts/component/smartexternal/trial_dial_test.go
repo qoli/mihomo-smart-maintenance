@@ -136,11 +136,15 @@ func TestExternalRewardsUDPTimeoutHistory(t *testing.T) {
 	check := func(v Selection, endpoint string, want bool) {
 		t.Helper()
 		ids := map[string]string{"renamed": endpoint, "other": "different"}
-		got, count := s.ChallengerWithEndpoints(v, []string{"renamed", "other"}, "", p.AsOf, ids)
+		choice := s.ChallengerWithEndpoints(v, []string{"renamed", "other"}, "", p.AsOf, ids)
+		if choice.BeforeDeprioritization != "renamed" {
+			t.Fatalf("baseline %+v", choice)
+		}
+		got, count := choice.Name, choice.Deferred
 		if want && (got != "other" || count != 1) || !want && (got != "renamed" || count != 0) {
 			t.Fatalf("chosen %q deferred %d want delay %v", got, count, want)
 		}
-		if got, n := s.ChallengerWithEndpoints(v, []string{"renamed"}, "", p.AsOf, ids); got != "renamed" || n != 0 {
+		if got := s.ChallengerWithEndpoints(v, []string{"renamed"}, "", p.AsOf, ids); got.Name != "renamed" || got.Deferred != 0 || got.BeforeDeprioritization != "renamed" {
 			t.Fatal("last eligible path lost")
 		}
 	}
@@ -185,5 +189,24 @@ func TestExternalRewardsUDPHistoryBoundAndIsolation(t *testing.T) {
 	}
 	if len(s.udpHistory) != udpTrialLimit {
 		t.Fatal(len(s.udpHistory))
+	}
+}
+
+func TestExternalRewardsUDPBaselineDoesNotReserve(t *testing.T) {
+	s, p := newTrialDialStore(t)
+	v := reserveTrialDial(t, s, Scope{Identity: p.Identity, Network: "udp", Chains: []string{"g"}}, p.AsOf, "challenger")
+	ids := map[string]string{"slow": "A", "fast": "B"}
+	for i := uint64(1); i <= 3; i++ {
+		s.updateUDPTrial(udpTrialKey{v.serviceKey, "A"}, i, true, p.AsOf)
+	}
+	v.Entries["slow"] = EvaluatedEntry{Entry: Entry{ConfirmationFlow: 7}, Eligibility: "eligible"}
+	c := s.ChallengerWithEndpoints(v, []string{"fast", "slow"}, "", p.AsOf, ids)
+	if c.BeforeDeprioritization != "slow" || c.Name != "fast" || c.Deferred != 1 || v.trialScope.tried["slow"] != 0 || v.trialScope.confirmations["slow"] != 0 {
+		t.Fatalf("shadow reservation %+v", c)
+	}
+	delete(v.Entries, "slow")
+	c = s.ChallengerWithEndpoints(v, []string{"new", "slow", "fast"}, "", p.AsOf, ids)
+	if c.BeforeDeprioritization != "new" || c.Name != "new" || c.Deferred != 1 {
+		t.Fatalf("unchanged %+v", c)
 	}
 }

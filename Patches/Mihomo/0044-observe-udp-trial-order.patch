@@ -1,0 +1,164 @@
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -111,7 +111,7 @@
+ 	weightedFirst := best.Name()
+ 	reason := "relative_advantage"
+ 	var endpoints map[string]string
+-	var deferred int
++	var choice smartexternal.TrialChoice
+ 	if view.Trial {
+ 		incumbent := best.Name()
+ 		if view.Bonus(incumbent) <= 0 && len(cached) > 0 {
+@@ -131,8 +131,8 @@
+ 				}
+ 			}
+ 		}
+-		target, count := smartexternal.Default.ChallengerWithEndpoints(view, names, incumbent, time.Now(), endpoints)
+-		deferred = count
++		choice = smartexternal.Default.ChallengerWithEndpoints(view, names, incumbent, time.Now(), endpoints)
++		target := choice.Name
+ 		log.Debugln("[Smart] Relative trial choice: group=[%s] incumbent=[%s] alternative=[%s] candidates=%d", s.Name(), incumbent, target, len(names))
+ 		if target == "" {
+ 			return smartDialSelection{}, false
+@@ -176,7 +176,10 @@
+ 		d.SelectionComparison.PreferredEvidence = view.PreferredEvidence(preferredNode)
+ 		if endpoints != nil {
+ 			c := d.SelectionComparison
+-			c.UDPPreferredID, c.UDPWinnerID, c.UDPDeprioritized = endpoints[preferredNode], endpoints[actual], deferred
++			c.UDPPreferredID, c.UDPWinnerID, c.UDPDeprioritized = endpoints[preferredNode], endpoints[actual], choice.Deferred
++			if choice.Deferred > 0 {
++				c.UDPFirstBeforeID = endpoints[choice.BeforeDeprioritization]
++			}
+ 			smartexternal.Default.RecordUDPTrial(view, c.UDPPreferredID, c.UDPWinnerID, c.FallbackReason, now)
+ 		}
+ 		if view.Trial && (!fallback || receipt.preferredOutcome == smartTrialPreferredError) {
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -210,63 +210,77 @@
+ // Reserve the least recently tried eligible alternative. Unsampled paths get
+ // the first opportunity; the baseline still wins ordinary unscored requests.
+ func (s *Store) Challenger(v Selection, ordered []string, incumbent string, now time.Time) string {
+-	chosen, _ := s.ChallengerWithEndpoints(v, ordered, incumbent, now, nil)
+-	return chosen // no endpoint tracking
++	return s.ChallengerWithEndpoints(v, ordered, incumbent, now, nil).Name
++}
++
++type TrialChoice struct {
++	Name                   string
++	BeforeDeprioritization string
++	Deferred               int
++}
++
++type trialCandidate struct {
++	name                  string
++	last                  uint64
++	sampled, confirmation bool
++}
++
++func (c trialCandidate) precedes(other trialCandidate) bool {
++	if other.name == "" {
++		return true
++	}
++	if c.confirmation != other.confirmation {
++		return c.confirmation
++	}
++	if c.last != other.last {
++		return c.last < other.last
++	}
++	return !c.sampled && other.sampled
+ }
+ 
+ // A delayed candidate is still usable if every eligible alternative is delayed.
+ // Within each tier the normal confirmation and rotation rules apply.
+-func (s *Store) ChallengerWithEndpoints(v Selection, ordered []string, incumbent string, now time.Time, endpoints map[string]string) (string, int) {
++func (s *Store) ChallengerWithEndpoints(v Selection, ordered []string, incumbent string, now time.Time, endpoints map[string]string) TrialChoice {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	state := s.trials[v.serviceKey]
+ 	if s.policyDisabled || !v.Trial || state == nil || state != v.trialScope || v.Revision != s.snapshot.Revision || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+-		return "", 0
+-	}
+-	var delayed bool
++		return TrialChoice{}
++	}
++	// Compare both orders under one lock. Only the actual reservation can
++	// consume a confirmation or advance the rotation.
++	var baseline, available trialCandidate
+ 	deferred := 0
+-	var chosen string
+-	var last uint64
+-	var observed bool
+-	var confirmation bool
+ 	for _, name := range ordered {
+-		if name == incumbent || now.Before(state.dialResults[name].avoidUntil) {
++		e, sampled := v.Entries[name]
++		if name == incumbent || now.Before(state.dialResults[name].avoidUntil) || (sampled && e.Eligibility != "eligible") {
+ 			continue
+ 		}
+-		if e, ok := v.Entries[name]; ok && e.Eligibility != "eligible" {
+-			continue
+-		}
+-		slow := v.udpOrder != 0 && s.udpHistory[udpTrialKey{v.serviceKey, endpoints[name]}].delayed(now)
+-		if slow {
++		c := trialCandidate{name: name, last: state.tried[name], sampled: sampled, confirmation: sampled && e.ConfirmationFlow > state.confirmations[name]}
++		if c.precedes(baseline) {
++			baseline = c
++		}
++		if v.udpOrder != 0 && s.udpHistory[udpTrialKey{v.serviceKey, endpoints[name]}].delayed(now) {
+ 			deferred++
+-		}
+-		if chosen != "" && !delayed && slow {
+-			continue
+-		}
+-		n := state.tried[name]
+-		e, sampled := v.Entries[name]
+-		confirm := sampled && e.ConfirmationFlow > state.confirmations[name]
+-		if chosen == "" || (delayed && !slow) || (!confirmation && confirm) || (confirmation == confirm && (n < last || (n == last && observed && !sampled))) {
+-			delayed = slow
+-			confirmation = confirm
+-			observed = sampled
+-			chosen = name
+-			last = n
+-		}
+-	}
++		} else if c.precedes(available) {
++			available = c
++		}
++	}
++	if available.name == "" {
++		available = baseline
++		deferred = 0
++	}
++	chosen := available.name
+ 	if chosen != "" {
+ 		state.tried[chosen] = state.requests
+-		if confirmation {
++		if available.confirmation {
+ 			if state.confirmations == nil {
+ 				state.confirmations = map[string]uint64{}
+ 			}
+ 			state.confirmations[chosen] = v.Entries[chosen].ConfirmationFlow
+ 		}
+ 	}
+-	if delayed {
+-		deferred = 0
+-	}
+-	return chosen, deferred
++	return TrialChoice{Name: chosen, BeforeDeprioritization: baseline.name, Deferred: deferred}
+ }
+ 
+ func evidenceScope(e Entry, q Scope, purpose string) (source, host bool, factor float64) {
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -118,6 +118,8 @@
+ // SelectionComparison describes one decision using the candidates and cache
+ // already inspected for this request. Rankings are pre-dial preferences.
+ type SelectionComparison struct {
++	// The actual first choice after deprioritization is UDPPreferredID.
++	UDPFirstBeforeID       string             `json:"udp_first_before_id,omitempty"`
+ 	UDPPreferredID         string             `json:"udp_preferred_id,omitempty"`
+ 	UDPWinnerID            string             `json:"udp_winner_id,omitempty"`
+ 	UDPDeprioritized       int                `json:"udp_deprioritized,omitempty"`

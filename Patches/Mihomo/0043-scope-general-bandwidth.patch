@@ -1,0 +1,48 @@
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -147,8 +147,7 @@
+ 		return Selection{}
+ 	}
+ 	key := routeKey(q.SourceIP, q.Host, q.Network, q.AddressFamily, q.Chains)
+-	// Keep the native cache key. Only unclassified bandwidth proofs are
+-	// discounted by request scope, before comparing proofs for an exit.
++	// Keep the native cache key. Apply scope before comparing proofs for an exit.
+ 	v := Selection{scope: q, Revision: s.snapshot.Revision, Entries: map[string]EvaluatedEntry{}}
+ 	v.scope.Identity = s.identity
+ 	if p := s.snapshot.RequestPolicy; p != nil {
+@@ -166,7 +165,7 @@
+ 		}
+ 		proof := s.evaluate(e, now)
+ 		if e.EvidenceKind != "" && proof.EffectivePoints > 0 {
+-			_, _, factor := evidenceScope(e, q)
++			_, _, factor := evidenceScope(e, q, v.RequestPurpose)
+ 			proof.EffectivePoints *= factor
+ 		}
+ 		node := e.Chains[0]
+@@ -270,10 +269,15 @@
+ 	return chosen, deferred
+ }
+ 
+-func evidenceScope(e Entry, q Scope) (source, host bool, factor float64) {
++func evidenceScope(e Entry, q Scope, purpose string) (source, host bool, factor float64) {
+ 	source = e.SourceIP != "" && e.SourceIP == q.SourceIP
+ 	host = len(e.Hosts) == 1 && strings.EqualFold(strings.TrimSuffix(e.Hosts[0], "."), strings.TrimSuffix(q.Host, "."))
+ 	factor = 1
++	// Validated entries have a source and one host. Missing request metadata
++	// cannot establish a cross-source, cross-host transfer.
++	if e.EvidenceKind == "known_bandwidth" && purpose == "general" && q.SourceIP != "" && q.Host != "" && !source && !host {
++		factor = .25
++	}
+ 	if e.EvidenceKind == "unclassified_sustained" || e.EvidenceKind == "unclassified_distinct_flows" {
+ 		switch {
+ 		case source && host:
+@@ -293,7 +297,7 @@
+ 	if !ok {
+ 		return nil
+ 	}
+-	source, host, factor := evidenceScope(e.Entry, v.scope)
++	source, host, factor := evidenceScope(e.Entry, v.scope, v.RequestPurpose)
+ 	kind := e.EvidenceKind
+ 	if kind == "" {
+ 		kind = "legacy"

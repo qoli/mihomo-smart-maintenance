@@ -322,3 +322,54 @@ func TestExternalRewardsTrialHeadStartOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalRewardsUDPOrderReceipt(t *testing.T) {
+	s, m, snap := newExternalTrialContract(t, C.UDP)
+	s.applyPolicyPriority("baseline:1.1;challenger:1.05;reserve:1")
+	for _, name := range []string{"baseline", "challenger", "reserve"} {
+		s.providerProxies = append(s.providerProxies, trialContractProxy{Proxy: contractEchoProxy(t, name)})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	scope := smartexternal.RequestScope(ctx, &m, s.Name())
+	for i := 0; i < 3; i++ {
+		advanceExternalTrialContract(t, &m, s.Name())
+		v := smartexternal.Default.Selection(ctx, scope, time.Now())
+		if !v.Trial {
+			t.Fatal("missing trial")
+		}
+		smartexternal.Default.RecordUDPTrial(v, "id-challenger", "id-baseline", "preferred_attempt_timeout", time.Now())
+	}
+	advanceExternalTrialContract(t, &m, s.Name())
+	events := log.Subscribe()
+	defer log.UnSubscribe(events)
+	pc, err := s.ListenPacketContext(ctx, &m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	assertSmartUDPReply(t, pc)
+	for {
+		select {
+		case line := <-events:
+			raw, ok := strings.CutPrefix(line.Payload, "[SmartExternalReward] ")
+			if !ok {
+				continue
+			}
+			var d smartexternal.Decision
+			if err := json.Unmarshal([]byte(raw), &d); err != nil {
+				t.Fatal(err)
+			}
+			if d.ConfigurationID != snap.ConfigurationID || d.Event != "external_reward_selected" {
+				continue
+			}
+			c := d.SelectionComparison
+			if c == nil || c.UDPDeprioritized != 1 || c.UDPFirstBeforeID != "id-challenger" || c.UDPPreferredID != "id-reserve" || c.UDPWinnerID != "id-reserve" {
+				t.Fatalf("unexpected comparison %+v", c)
+			}
+			return
+		case <-ctx.Done():
+			t.Fatal("no receipt")
+		}
+	}
+}

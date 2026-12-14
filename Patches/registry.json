@@ -889,5 +889,43 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0043-scope-general-bandwidth.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "降低普通請求跨來源及主機沿用已分類頻寬證據的加分。",
+    "contracts": [
+      "SC-08"
+    ],
+    "retire_when": "上游提供同等的用途與範圍聯合判斷。",
+    "status": "implemented",
+    "watch_paths": [
+      "component/smartexternal/selection.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a43",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t32"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0044-observe-udp-trial-order.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "記錄 UDP 降序前與實際首選的端點代號。",
+    "contracts": [
+      "SC-09"
+    ],
+    "retire_when": "上游提供同次探索降序前後首位比較。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_external_observation.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a44",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t32"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

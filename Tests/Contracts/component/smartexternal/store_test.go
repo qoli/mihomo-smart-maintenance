@@ -411,7 +411,9 @@ func TestExternalRewardsScopeBeforeBestProof(t *testing.T) {
 			{"192.0.2.10", "WWW.FIGMA.COM.", 1}, {"192.0.2.99", "www.figma.com", .75}, {"192.0.2.10", "other.test", .5}, {"192.0.2.99", "other.test", 0},
 		} {
 			factor := tc.factor
-			if kind == "known_bandwidth" || kind == "" {
+			if kind == "known_bandwidth" && tc.factor == 0 {
+				factor = .25
+			} else if kind == "known_bandwidth" || kind == "" {
 				factor = 1
 			}
 			q := Scope{Identity: snap.Identity, SourceIP: tc.source, Host: tc.host, Network: "tcp", Chains: []string{"smart"}}
@@ -447,5 +449,51 @@ func TestExternalRewardsScopeBeforeBestProof(t *testing.T) {
 		if s.Replace(snap, now) == nil || s.Status(now).Revision != 2 {
 			t.Fatal("accepted scoped proof without policy")
 		}
+	}
+}
+
+func TestExternalRewardsGeneralBandwidthTransfer(t *testing.T) {
+	now := time.Now()
+	s := NewStore()
+	p := rewardFixture(s, now)
+	p.Mode, p.Model = "apply", RelativeModel
+	p.RequestPolicy = &RequestPolicy{Version: RequestPolicyVersion, DefaultFactor: .5}
+	for _, purpose := range []string{"download", "media", "communication", "latency"} {
+		p.RequestPolicy.Rules = append(p.RequestPolicy.Rules, RequestRule{Host: purpose + ".test", Match: "exact", Purpose: purpose, Factor: 1})
+	}
+	e := &p.Entries[0]
+	e.EvidenceKind, e.Points, e.RawPoints = "known_bandwidth", .4, .4
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	q := Scope{Identity: p.Identity, Network: "tcp", Chains: []string{"smart"}, SourceIP: "192.0.2.99"}
+	for _, rule := range p.RequestPolicy.Rules {
+		q.Host = rule.Host
+		v := s.Selection(context.Background(), q, now)
+		if v.Bonus("exit") != .4 || v.PreferredEvidence("exit").ScopeFactor != 1 {
+			t.Fatal(rule.Purpose)
+		}
+	}
+	for _, pair := range [][2]string{{"", "other.test"}, {"192.0.2.99", ""}} {
+		q.SourceIP, q.Host = pair[0], pair[1]
+		if v := s.Selection(context.Background(), q, now); v.Bonus("exit") != .2 {
+			t.Fatal("unknown scope discounted")
+		}
+	}
+	q.SourceIP, q.Host = "192.0.2.99", "other.test"
+	v := s.Selection(context.Background(), q, now)
+	if v.Receipt("exit", "relative_advantage", now).EffectivePoints != .05 || s.Status(now).Entries[0].EffectivePoints != .4 {
+		t.Fatal("scope leaked or applied twice")
+	}
+	local := *e
+	local.ID, local.SourceIP, local.Points, local.RawPoints = "local", q.SourceIP, .2, .2
+	p.Entries = append(p.Entries, local)
+	p.BaseRevision, p.Revision = 1, 2
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	v = s.Selection(context.Background(), q, now)
+	if v.Entries["exit"].ID != "local" || v.Bonus("exit") != .1 {
+		t.Fatal("must discount before choosing proof")
 	}
 }

@@ -35,3 +35,5 @@
 0040-scope-unclassified-bandwidth-rewards.patch
 0041-cap-trial-head-start-and-report-ordinary-dials.patch
 0042-deprioritize-repeated-udp-trial-timeouts.patch
+0043-scope-general-bandwidth.patch
+0044-observe-udp-trial-order.patch
