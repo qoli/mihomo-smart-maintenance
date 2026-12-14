@@ -927,5 +927,33 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0045-fallback-to-smart-group-after-primary-election.patch": {
+    "origin_task": "01a273c4-1b79-74e2-9833-4f22c44603c8",
+    "purpose": "讓 Smart 主池在指定失敗條件下轉交獨立 Smart 備援組，隔離排名、快取與嘗試集合。",
+    "contracts": [
+      "SC-02"
+    ],
+    "retire_when": "上游支援相同 TCP 與 UDP 備援條件、循環檢查、請求預算及手動固定語意，並通過獨立測試。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/groupbase.go",
+      "adapter/outboundgroup/parser.go",
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_fallback.go",
+      "adapter/outboundgroup/smart_health_recovery.go",
+      "config/utils.go",
+      "adapter/adapter.go",
+      "config/config.go",
+      "tunnel/tunnel.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a45",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t33"
+    ],
+    "test_suite": "smart-fallback",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

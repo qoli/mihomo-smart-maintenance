@@ -631,3 +631,29 @@ schema 1 選中回執補上當次探索的結果。選擇替補時保留
 [T32](PATCH_INTENT_SOURCES.md#t32) 在 A42 同一次輪選中比較忽略降序與啟用降序的首位。
 只預約實際首選。回執以程序內端點代號記錄降序前首位，既有 udp_preferred_id 為降序後首位。
 缺少任一代號時變化未知。上游提供等價同次比較後可退役。
+
+<a id="a45"></a>
+### A45 Smart 主池失敗後轉交全量 Smart
+
+[T33](PATCH_INTENT_SOURCES.md#t33) 希望縮小日常選路範圍並保留全量出口。
+普通巢狀成員能提前競選，empty-fallback 不接受群組，均無法表達一次請求內的有序備援。
+SC-02 在核心解析獨立依賴，主池無合資格候選或本輪建連失敗時，依明示條件才轉交。
+保留原請求期限、手動固定與取消，備援成功不寫主池 winner。池內容、排序與更新由產品負責。
+上游支援相同失敗條件、期限與隔離行為並通過獨立契約後可退役。
+
+啟用範例，假設已有 `qualified` Provider 與 `全量選擇` Smart 群組。
+
+```yaml
+- name: ⚡ 自动选择
+  type: smart
+  use: [qualified]
+  fallback-group: 全量選擇
+  fallback-on: [no-eligible-candidate, dial-failed]
+```
+
+兩欄須一起設定，事件可單選。備援組不列入主池成員，循環依賴會在讀取配置時失敗。
+`no-eligible-candidate` 涵蓋空 Provider 與嚴格健康篩選後無候選。實際的 REJECT 成員仍是出口，
+產品若用 REJECT 代表空池，接入時須另行處理。`dial-failed` 讓主池最多使用剩餘期限的一半，
+失敗後由備援組使用餘下時間。這個比例是實作選擇。自動備援依名稱跳過同一輪已啟動的出口，
+包含共用選舉失敗的等待者。TCP 建連與 UDP 通道建立之後的應用失敗不觸發重選。
+主池狀態的 `fallbackGroup`、`fallbackOn` 及 debug 日誌 `[Smart] Fallback` 可核對配置與轉交。

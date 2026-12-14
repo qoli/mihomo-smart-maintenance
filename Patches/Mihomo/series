@@ -37,3 +37,4 @@
 0042-deprioritize-repeated-udp-trial-timeouts.patch
 0043-scope-general-bandwidth.patch
 0044-observe-udp-trial-order.patch
+0045-fallback-to-smart-group-after-primary-election.patch

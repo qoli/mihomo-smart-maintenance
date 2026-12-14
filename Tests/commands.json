@@ -673,5 +673,23 @@
         "CGO_ENABLED": "0"
       }
     }
+  ],
+  "smart-fallback": [
+    {
+      "argv": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./adapter/outboundgroup",
+        "./config",
+        "-run",
+        "^TestSmartFallback",
+        "-count=1",
+        "-v"
+      ],
+      "env": {
+        "CGO_ENABLED": "0"
+      }
+    }
   ]
 }
