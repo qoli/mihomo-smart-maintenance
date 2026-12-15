@@ -134,7 +134,7 @@ func TestExternalRewardsExplorationDialReceipts(t *testing.T) {
 					now := time.Now()
 					snapshot.Revision, snapshot.BaseRevision, snapshot.AsOf = 2, 1, now
 					snapshot.RequestPolicy = &smartexternal.RequestPolicy{Version: smartexternal.RequestPolicyVersion, DefaultFactor: .5, Rules: []smartexternal.RequestRule{{Host: "media.test", Match: "exact", Purpose: "media", Factor: 1}}}
-					snapshot.Entries = []smartexternal.Entry{{ID: "scope", EvidenceKind: "unclassified_sustained", SourceIP: m.SrcIP.String(), Service: "bulk.test", Hosts: []string{"bulk.test"}, Network: tc.network.String(), AddressFamily: "unknown", Chains: []string{"challenger", s.Name()}, EvidenceStart: now, EvidenceAt: now, ExpiresAt: now.Add(smartexternal.Lifetime), Points: .8, RawPoints: .8}}
+					snapshot.Entries = []smartexternal.Entry{{ID: "scope", ProofID: strings.Repeat("a", 64), EvidenceKind: "unclassified_sustained", SourceIP: m.SrcIP.String(), Service: "bulk.test", Hosts: []string{"bulk.test"}, Network: tc.network.String(), AddressFamily: "unknown", Chains: []string{"challenger", s.Name()}, EvidenceStart: now, EvidenceAt: now, ExpiresAt: now.Add(smartexternal.Lifetime), Points: .8, RawPoints: .8}}
 					if err := smartexternal.Default.Replace(snapshot, now); err != nil {
 						t.Fatal(err)
 					}
@@ -196,6 +196,20 @@ func TestExternalRewardsExplorationDialReceipts(t *testing.T) {
 						if d.SchemaVersion != 1 || d.Network != tc.network.String() || d.WinnerRecheck != expectedRecheck || d.Applied != (ordinary && tc.reason == "") || (!d.Applied && d.EffectivePoints != 0) || len(d.Chains) != 2 || d.Chains[0] != expectedNode ||
 							c == nil || c.Trial == ordinary || c.PreferredNode != "challenger" || c.FallbackReason != tc.reason || c.SelectionElapsedMillis == nil || *c.SelectionElapsedMillis < 0 {
 							t.Fatalf("unexpected receipt: %s", raw)
+						}
+						w := c.Weights
+						if w == nil || w.Candidates != 2 || w.NativeFirst < w.WeightedFirstNative || w.NativeGap != w.NativeFirst-w.WeightedFirstNative || w.BeforeRepeatFirst != c.WeightedFirst || w.WeightedFirstScore < w.NativeFirst || w.WeightedFirstNativeRank < 1 || w.NativeFirstWeightedRank < 1 {
+							t.Fatalf("invalid ranking: %s", raw)
+						}
+						if ordinary && (!c.RankChanged || w.WeightedFirstNativeRank != 2 || w.NativeFirstWeightedRank != 2 || w.NativeGap <= 0 || c.PreferredEvidence == nil || c.PreferredEvidence.Reuse == nil || c.PreferredEvidence.Reuse.Uses != 0 || c.PreferredEvidence.Reuse.Factor != 1) {
+							t.Fatalf("lost ranking or evidence: %s", raw)
+						}
+						if tc.network == C.TCP && !ordinary {
+							if c.TCPWait == nil || c.TCPWait.CapMS != 2000 || c.TCPWait.HeadStartMS <= 0 || c.TCPWait.HeadStartMS > 1000 {
+								t.Fatalf("missing TCP half-budget: %s", raw)
+							}
+						} else if c.TCPWait != nil {
+							t.Fatal("adaptive wait outside TCP trials")
 						}
 						if tc.network == C.UDP && !ordinary {
 							if c.UDPPreferredID != "id-challenger" || c.UDPWinnerID != "id-"+expectedNode {
@@ -371,5 +385,120 @@ func TestExternalRewardsUDPOrderReceipt(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("no receipt")
 		}
+	}
+}
+
+// Drive actual delivery callbacks. After three completed preferences the
+// same unclassified proof no longer clears a 5% native gap on this host.
+func TestExternalRewardsRepeatReturnsToNative(t *testing.T) {
+	for _, factor := range []float64{.5, 1} {
+		s, m, snap := newExternalTrialContract(t, C.TCP)
+		native := trialContractProxy{Proxy: contractEchoProxy(t, "baseline")}
+		challenger := trialContractProxy{Proxy: contractEchoProxy(t, "challenger")}
+		s.providerProxies = []C.Proxy{native, challenger}
+		now := time.Now()
+		snap.Revision, snap.BaseRevision, snap.AsOf = 2, 1, now
+		snap.RequestPolicy = &smartexternal.RequestPolicy{Version: smartexternal.RequestPolicyVersion, DefaultFactor: factor, Rules: []smartexternal.RequestRule{{Host: "video.example", Match: "exact", Purpose: "media", Factor: 1}}}
+		snap.Entries = []smartexternal.Entry{{ID: "scope", ProofID: strings.Repeat("a", 64), EvidenceKind: "unclassified_sustained", SourceIP: m.SrcIP.String(), Service: "bulk.test", Hosts: []string{"bulk.test"}, Network: "tcp", AddressFamily: "unknown", Chains: []string{challenger.Name(), s.Name()}, EvidenceStart: now, EvidenceAt: now, ExpiresAt: now.Add(smartexternal.Lifetime), Points: .14 / factor, RawPoints: .14 / factor}}
+		if err := smartexternal.Default.Replace(snap, now); err != nil {
+			t.Fatal(err)
+		}
+		ctx := contractContext(t)
+		for i := 0; i < 3; i++ {
+			actual := m
+			c, err := s.DialContext(ctx, &actual)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Chains()[0] != challenger.Name() {
+				t.Fatalf("initial preference %d: %v", i, c.Chains())
+			}
+			contractEcho(t, c, "reuse payload")
+			_ = c.Close()
+		}
+		events := log.Subscribe()
+		defer log.UnSubscribe(events)
+		actual := m
+		sel, err := s.prepareDialSelection(ctx, &actual)
+		if err != nil || sel.externalReceipt != nil {
+			t.Fatalf("ordinary preference still active: %v", err)
+		}
+		c, err := s.dialSelectedTCP(ctx, &actual, sel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contractEcho(t, c, "native payload")
+		_ = c.Close()
+		timeout := time.After(time.Second)
+	read:
+		for {
+			select {
+			case line := <-events:
+				raw, ok := strings.CutPrefix(line.Payload, "[SmartExternalReward] ")
+				if !ok {
+					continue
+				}
+				var d smartexternal.Decision
+				if err := json.Unmarshal([]byte(raw), &d); err != nil {
+					t.Fatal(err)
+				}
+				if d.ConfigurationID != snap.ConfigurationID {
+					continue
+				}
+				comp := d.SelectionComparison
+				if d.Applied || d.Event != "external_reward_observed" || comp == nil || comp.WeightedFirst != "baseline" || comp.UnweightedFirst != "baseline" || comp.RankChanged || comp.Weights == nil {
+					t.Fatal(raw)
+				}
+				if factor == 1 && d.WinnerRecheck != "repeat_discount_native" || factor == .5 && d.WinnerRecheck != "request_policy_native" {
+					t.Fatal(raw)
+				}
+				w := comp.Weights
+				if w.NativeLead == nil || *w.NativeLead <= 0 || w.NativeSecond == nil || *w.NativeSecond != 1 || w.NativeGap != 0 || w.BeforeRepeatFirst != "challenger" || w.BeforeRepeatNative != 1 || w.BeforeRepeatScore <= w.NativeFirst || w.DisplacedEvidence == nil || w.DisplacedEvidence.Reuse == nil || w.DisplacedEvidence.Reuse.DestinationUses != 3 || w.DisplacedEvidence.Reuse.Factor != .5 {
+					t.Fatal(raw)
+				}
+				break read
+			case <-timeout:
+				t.Fatal("missing native handoff")
+			}
+		}
+	}
+}
+
+// Use the ordinary trial coordinator and real loopback dials after seeding
+// the history. A race loss must not sideline the exploratory candidate.
+func TestExternalRewardsAdaptiveTrialScheduling(t *testing.T) {
+	s, m, _ := newExternalTrialContract(t, C.TCP)
+	s.providerProxies = []C.Proxy{trialContractProxy{Proxy: contractEchoProxy(t, "baseline")}, trialContractProxy{Proxy: contractEchoProxy(t, "challenger")}}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	scope := smartexternal.RequestScope(ctx, &m, s.Name())
+	store := smartexternal.Default
+	for i := 0; i < 8; i++ {
+		advanceExternalTrialContract(t, &m, s.Name())
+		v := store.Selection(ctx, scope, time.Now())
+		p := store.PlanTCPTrial(v, "challenger", time.Now())
+		if p == nil || p.Limit(3*time.Second) != 2*time.Second {
+			t.Fatal("initial trial not full")
+		}
+		reason := ""
+		if i < 5 {
+			reason = "preferred_race_lost"
+		}
+		store.RecordTCPTrial(v, "challenger", p, reason, time.Now())
+	}
+	advanceExternalTrialContract(t, &m, s.Name())
+	sel, err := s.prepareDialSelection(ctx, &m)
+	if err != nil || sel.externalDial == nil || sel.externalDial.tcpWait == nil || sel.proxies[0].Name() != "challenger" {
+		t.Fatalf("lost exploratory preference: %v", err)
+	}
+	conn, err := s.dialSelectedTCP(ctx, &m, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	contractEcho(t, conn, "adaptive trial")
+	plan := sel.externalDial.tcpWait
+	if plan.Samples != 8 || plan.RaceLosses != 5 || plan.CapMS != 1500 || plan.HeadStartMS != 1500 {
+		t.Fatalf("adaptive schedule not used: %+v", plan)
 	}
 }

@@ -1,0 +1,479 @@
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -92,23 +92,61 @@
+ 	best := preferred[0]
+ 	unweighted := best
+ 	nativeMax := nativeWeight(best)
++	var second float64
++	haveSecond := false
+ 	fullFirst := best
+ 	fullMax := nativeMax * (1 + view.Entries[best.Name()].EffectivePoints)
+ 	weightedMax := nativeMax * (1 + view.Bonus(best.Name()))
++	before, beforeMax := best, nativeMax*(1+view.BeforeRepeatBonus(best.Name()))
+ 	for _, p := range preferred[1:] {
+ 		base := nativeWeight(p)
+ 		boosted := base * (1 + view.Bonus(p.Name()))
++		if score := base * (1 + view.BeforeRepeatBonus(p.Name())); score > beforeMax {
++			before, beforeMax = p, score
++		}
+ 		if full := base * (1 + view.Entries[p.Name()].EffectivePoints); full > fullMax {
+ 			fullFirst, fullMax = p, full
+ 		}
+ 		if base > nativeMax {
++			second, haveSecond = nativeMax, true
+ 			unweighted, nativeMax = p, base
++		} else if !haveSecond || base > second {
++			second, haveSecond = base, true
+ 		}
+ 		if boosted > weightedMax {
+ 			best, weightedMax = p, boosted
+ 		}
+ 	}
+ 	weightedFirst := best.Name()
++	// Capture the weighted winner now. A trial may subsequently dial a challenger.
++	weightedNative := nativeWeight(best)
++	weights := &smartexternal.RankWeights{
++		Candidates: len(preferred), NativeFirst: nativeMax, WeightedFirstNative: weightedNative, NativeGap: nativeMax - weightedNative,
++		WeightedFirstScore: weightedMax, WeightedFirstNativeRank: 1, NativeFirstWeightedRank: 1,
++		BeforeRepeatFirst: before.Name(), BeforeRepeatNative: nativeWeight(before), BeforeRepeatScore: beforeMax,
++		NativeFirstScore:  nativeMax * (1 + view.Bonus(unweighted.Name())),
++		DisplacedEvidence: view.DisplacedEvidence(before.Name(), weightedFirst),
++	}
++	if haveSecond {
++		lead := nativeMax - second
++		weights.NativeSecond, weights.NativeLead = &second, &lead
++	}
++	if weightedFirst != unweighted.Name() {
++		nativeScore := weights.NativeFirstScore
++		seenNative, seenWeighted := false, false
++		for _, p := range preferred {
++			name := p.Name()
++			base := nativeWeight(p)
++			seenNative = seenNative || name == unweighted.Name()
++			seenWeighted = seenWeighted || name == weightedFirst
++			if base > weightedNative || (!seenWeighted && base == weightedNative) {
++				weights.WeightedFirstNativeRank++
++			}
++			if score := base * (1 + view.Bonus(name)); score > nativeScore || (!seenNative && score == nativeScore) {
++				weights.NativeFirstWeightedRank++
++			}
++		}
++	}
+ 	reason := "relative_advantage"
+ 	var endpoints map[string]string
+ 	var choice smartexternal.TrialChoice
+@@ -142,9 +180,15 @@
+ 	} else if best.Type() <= C.Smart || view.Bonus(best.Name()) <= 0 {
+ 		// The scaled winner has no bonus. Keep the native cache/election path
+ 		// untouched but retain a comparison when the full bonus would take over.
+-		if view.RequestPolicyVersion != "" && fullFirst.Name() != weightedFirst && fullFirst.Type() > C.Smart && view.Entries[fullFirst.Name()].EffectivePoints > 0 {
++		policyHandoff := view.RequestPolicyVersion != "" && fullFirst.Name() != weightedFirst && fullFirst.Type() > C.Smart && view.Entries[fullFirst.Name()].EffectivePoints > 0
++		repeatHandoff := before.Name() != weightedFirst && before.Type() > C.Smart && weights.DisplacedEvidence != nil
++		if policyHandoff || repeatHandoff {
+ 			d := view.NativeObservation(time.Now())
++			if !policyHandoff {
++				d.WinnerRecheck = "repeat_discount_native"
++			}
+ 			d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, false, unweighted.Name(), weightedFirst, "", d.WinnerRecheck)
++			d.SelectionComparison.Weights = weights
+ 			d.SelectionComparison.FullRewardFirst = fullFirst.Name()
+ 			if raw, err := json.Marshal(d); err == nil {
+ 				log.Debugln("[SmartExternalReward] %s", raw)
+@@ -174,6 +218,8 @@
+ 		d.SelectionComparison = cacheState.compareRewardSelection(len(cached) > 0, view.CacheScopeAdvanced, view.Trial, unweighted.Name(), weightedFirst, preferredNode, outcome)
+ 		receipt.addComparison(d.SelectionComparison, fallback)
+ 		d.SelectionComparison.PreferredEvidence = view.PreferredEvidence(preferredNode)
++		d.SelectionComparison.Weights = weights
++		smartexternal.Default.RecordProofUse(view, preferredNode, now)
+ 		if endpoints != nil {
+ 			c := d.SelectionComparison
+ 			c.UDPPreferredID, c.UDPWinnerID, c.UDPDeprioritized = endpoints[preferredNode], endpoints[actual], choice.Deferred
+diff --git a/component/smartexternal/policy.go b/component/smartexternal/policy.go
+--- a/component/smartexternal/policy.go
++++ b/component/smartexternal/policy.go
+@@ -38,6 +38,8 @@
+ 	s.policyDisabled = !enabled
+ 	if !enabled {
+ 		s.udpHistory = nil
++		s.feedbackEpoch++
++		s.proofs = proofHistory{}
+ 	}
+ 	return Policy{Applied: enabled, Revision: s.snapshot.Revision}, err
+ }
+diff --git a/component/smartexternal/proof_reuse.go b/component/smartexternal/proof_reuse.go
+new file mode 100644
+--- /dev/null
++++ b/component/smartexternal/proof_reuse.go
+@@ -0,0 +1,136 @@
++package smartexternal
++
++import (
++	"strings"
++	"time"
++)
++
++const (
++	proofReuseWindow = 30 * time.Second
++	proofReuseLimit  = 4096
++)
++
++type proofDestination struct{ proof, source, host, purpose string }
++type proofDelivery struct {
++	key proofDestination
++	at  time.Time
++}
++
++// The queue bounds both counters even when a client sends a stream of unique
++// hosts. On overflow, forget the oldest delivery (under-count conservatively).
++// Accessed only under Store.mu.
++type proofHistory struct {
++	ring         []proofDelivery
++	head, size   int
++	total        map[string]int
++	destinations map[proofDestination]int
++}
++
++func (h *proofHistory) expire(now time.Time) {
++	for h.size > 0 && !now.Before(h.ring[h.head].at.Add(proofReuseWindow)) {
++		h.pop()
++	}
++}
++
++func (h *proofHistory) pop() {
++	k := h.ring[h.head].key
++	h.total[k.proof]--
++	if h.total[k.proof] == 0 {
++		delete(h.total, k.proof)
++	}
++	h.destinations[k]--
++	if h.destinations[k] == 0 {
++		delete(h.destinations, k)
++	}
++	h.ring[h.head] = proofDelivery{}
++	h.head = (h.head + 1) % proofReuseLimit
++	h.size--
++}
++
++func (h *proofHistory) record(k proofDestination, now time.Time) {
++	if h.ring == nil {
++		h.ring = make([]proofDelivery, proofReuseLimit)
++		h.total = make(map[string]int)
++		h.destinations = make(map[proofDestination]int)
++	}
++	h.expire(now)
++	if h.size == proofReuseLimit {
++		h.pop()
++	}
++	h.ring[(h.head+h.size)%proofReuseLimit] = proofDelivery{k, now}
++	h.size++
++	h.total[k.proof]++
++	h.destinations[k]++
++}
++
++func (v Selection) destination(id string) proofDestination {
++	return proofDestination{id, v.scope.SourceIP, v.hostKey, v.RequestPurpose}
++}
++
++func (s *Store) applyReuse(v *Selection, proof *EvaluatedEntry, sameSource, sameHost bool) {
++	if v.Trial || proof.ProofID == "" || proof.EffectivePoints <= 0 {
++		return
++	}
++	key := v.destination(proof.ProofID)
++	h := &s.proofs
++	proof.reuse = &ProofReuse{ProofID: key.proof, Uses: h.total[key.proof], DestinationUses: h.destinations[key], Factor: 1}
++	if key.purpose != "general" || !sameSource || sameHost || key.host == "" ||
++		(proof.EvidenceKind != "unclassified_sustained" && proof.EvidenceKind != "unclassified_distinct_flows") ||
++		proof.reuse.DestinationUses < 3 {
++		return
++	}
++	proof.reuse.Factor = .5
++	// Retain only the best discounted alternative per exit for the shadow
++	// comparison. A different proof can win the same exit after discounting.
++	if v.beforeRepeat == nil {
++		v.beforeRepeat = map[string]EvaluatedEntry{}
++	}
++	node := proof.Chains[0]
++	if prev, ok := v.beforeRepeat[node]; !ok || betterProof(*proof, prev) {
++		v.beforeRepeat[node] = *proof
++	}
++	proof.EffectivePoints *= proof.reuse.Factor
++}
++
++// Count the original preference after channel delivery, including successful
++// fallbacks. A lookup, native handoff, trial or undelivered request costs no use.
++func (s *Store) RecordProofUse(v Selection, preferred string, now time.Time) {
++	e := v.Entries[preferred]
++	if v.Trial || e.reuse == nil || v.Bonus(preferred) <= 0 || !now.Before(e.ExpiresAt) {
++		return
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.policyDisabled || v.epoch != s.feedbackEpoch || s.identity != v.scope.Identity || s.snapshot.Mode != "apply" ||
++		!now.Before(s.snapshot.AsOf.Add(Lifetime)) {
++		return
++	}
++	s.proofs.record(v.destination(e.ProofID), now)
++}
++
++func betterProof(proof, old EvaluatedEntry) bool {
++	return proof.EffectivePoints > old.EffectivePoints ||
++		proof.EffectivePoints == old.EffectivePoints && (proof.Eligibility == "eligible" && old.Eligibility != "eligible" ||
++			proof.Eligibility == old.Eligibility && (proof.EvidenceAt.After(old.EvidenceAt) || proof.EvidenceAt.Equal(old.EvidenceAt) && proof.ID < old.ID))
++}
++
++func (v Selection) BeforeRepeatBonus(node string) float64 {
++	if p, ok := v.beforeRepeat[node]; ok && betterProof(p, v.Entries[node]) {
++		return p.EffectivePoints * v.RequestFactor
++	}
++	return v.Bonus(node)
++}
++
++// Report the suppressed proof with its actual, discounted points. This is
++// distinct from the preferred dial's evidence, including for native handoffs.
++func (v Selection) DisplacedEvidence(before, after string) *PreferredEvidence {
++	p, ok := v.beforeRepeat[before]
++	if !ok || !betterProof(p, v.Entries[before]) || (before == after && p.ID == v.Entries[after].ID) {
++		return nil
++	}
++	return v.evidence(p, p.EffectivePoints*p.reuse.Factor*v.RequestFactor)
++}
++
++func canonicalDestination(host string) string {
++	return strings.ToLower(strings.TrimSuffix(host, "."))
++}
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -121,6 +121,9 @@
+ }
+ 
+ type Selection struct {
++	epoch                uint64
++	hostKey              string
++	beforeRepeat         map[string]EvaluatedEntry
+ 	udpOrder             uint64
+ 	RequestPolicyVersion string
+ 	RequestPurpose       string
+@@ -159,27 +162,6 @@
+ 		groups = groups[:1]
+ 	}
+ 	v.serviceKey = routeKey("", "", q.Network, "", groups)
+-	for _, e := range s.routes[q.Network] {
+-		if !now.Before(e.ExpiresAt) {
+-			continue
+-		}
+-		proof := s.evaluate(e, now)
+-		if e.EvidenceKind != "" && proof.EffectivePoints > 0 {
+-			_, _, factor := evidenceScope(e, q, v.RequestPurpose)
+-			proof.EffectivePoints *= factor
+-		}
+-		node := e.Chains[0]
+-		old, present := v.Entries[node]
+-		// Repeated evidence does not add rewards. Use the best currently valid
+-		// score, preserving its origin for scoped revocation and the receipt ID.
+-		if !present || proof.EffectivePoints > old.EffectivePoints ||
+-			proof.EffectivePoints == old.EffectivePoints && (proof.Eligibility == "eligible" && old.Eligibility != "eligible" ||
+-				proof.Eligibility == old.Eligibility && (proof.EvidenceAt.After(old.EvidenceAt) || proof.EvidenceAt.Equal(old.EvidenceAt) && proof.ID < old.ID)) {
+-			v.Entries[node] = proof
+-		}
+-		v.HasBonus = v.HasBonus || proof.EffectivePoints > 0
+-	}
+-	v.CacheScope = q.ConfigurationID + key
+ 	state := s.trials[v.serviceKey]
+ 	if state == nil {
+ 		state = &trialState{tried: map[string]uint64{}}
+@@ -198,6 +180,29 @@
+ 			}
+ 		}
+ 	}
++	v.epoch = s.feedbackEpoch
++	v.hostKey = canonicalDestination(q.Host)
++	s.proofs.expire(now)
++	for _, e := range s.routes[q.Network] {
++		if !now.Before(e.ExpiresAt) {
++			continue
++		}
++		proof := s.evaluate(e, now)
++		if e.EvidenceKind != "" && proof.EffectivePoints > 0 {
++			source, host, factor := evidenceScope(e, q, v.RequestPurpose)
++			proof.EffectivePoints *= factor
++			s.applyReuse(&v, &proof, source, host)
++		}
++		node := e.Chains[0]
++		old, present := v.Entries[node]
++		// Repeated evidence does not add rewards. Use the best currently valid
++		// score, preserving its origin for scoped revocation and the receipt ID.
++		if !present || betterProof(proof, old) {
++			v.Entries[node] = proof
++		}
++		v.HasBonus = v.HasBonus || proof.EffectivePoints > 0
++	}
++	v.CacheScope = q.ConfigurationID + key
+ 	// A post-withdrawal request cannot inherit a pre-reward native winner.
+ 	if v.HasBonus {
+ 		v.CacheScopeAdvanced = state.lastRewardRevision != s.snapshot.Revision
+@@ -311,12 +316,16 @@
+ 	if !ok {
+ 		return nil
+ 	}
++	return v.evidence(e, v.Bonus(node))
++}
++
++func (v Selection) evidence(e EvaluatedEntry, points float64) *PreferredEvidence {
+ 	source, host, factor := evidenceScope(e.Entry, v.scope, v.RequestPurpose)
+ 	kind := e.EvidenceKind
+ 	if kind == "" {
+ 		kind = "legacy"
+ 	}
+-	return &PreferredEvidence{EntryID: e.ID, Kind: kind, SameSource: source, SameHost: host, ScopeFactor: factor, EffectivePoints: v.Bonus(node)}
++	return &PreferredEvidence{EntryID: e.ID, Kind: kind, SameSource: source, SameHost: host, ScopeFactor: factor, EffectivePoints: points, Reuse: e.reuse}
+ }
+ 
+ // Bonus scales only the additional weight for this request. Keep the
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+--- a/component/smartexternal/store.go
++++ b/component/smartexternal/store.go
+@@ -1,6 +1,7 @@
+ package smartexternal
+ 
+ import (
++	"encoding/hex"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+@@ -20,6 +21,8 @@
+ 
+ // Snapshots are atomically replaced. Relative decisions are ephemeral.
+ type Store struct {
++	proofs        proofHistory
++	feedbackEpoch uint64
+ 	// Survives ResetConfiguration only within this process.
+ 	udpOrder       uint64
+ 	udpHistory     map[udpTrialKey]udpTrialHistory
+@@ -46,6 +49,7 @@
+ 	s.observed = 0
+ 	s.routes = nil
+ 	s.trials = nil
++	s.proofs = proofHistory{}
+ }
+ 
+ func (s *Store) Replace(in Snapshot, now time.Time) error {
+@@ -67,8 +71,18 @@
+ 		return errors.New("external reward calculation time is missing or in the future")
+ 	}
+ 	ids := map[string]bool{}
++	proofs := map[string]bool{}
+ 	scopes := map[string]bool{}
+ 	for _, e := range in.Entries {
++		if e.ProofID != "" {
++			if e.EvidenceKind == "" || len(e.ProofID) != 64 || strings.ToLower(e.ProofID) != e.ProofID || proofs[e.ProofID] {
++				return errors.New("invalid or duplicate external bandwidth proof ID")
++			}
++			if _, err := hex.DecodeString(e.ProofID); err != nil {
++				return errors.New("invalid external bandwidth proof ID")
++			}
++			proofs[e.ProofID] = true
++		}
+ 		switch e.EvidenceKind {
+ 		case "": // Legacy publishers and neutral entries.
+ 		case "known_bandwidth", "unclassified_sustained", "unclassified_distinct_flows":
+@@ -118,6 +132,10 @@
+ 	var owned Snapshot
+ 	if err = json.Unmarshal(data, &owned); err != nil {
+ 		return err
++	}
++	if owned.Mode != "apply" {
++		s.feedbackEpoch++
++		s.proofs = proofHistory{}
+ 	}
+ 	s.snapshot = owned
+ 	s.indexRoutes(now)
+@@ -156,6 +174,7 @@
+ 	out := Status{SchemaVersion: SchemaVersion, Model: Model, Mode: "observe", Identity: s.identity, Revision: s.snapshot.Revision, AsOf: s.snapshot.AsOf, EvaluatedAt: now, Entries: []EvaluatedEntry{}, Revocations: append([]Revocation{}, s.revocations...), ObservedMatches: s.observed}
+ 	out.SupportsRequestPolicy = true
+ 	out.SupportsEvidenceScope = true
++	out.SupportsProofID = true
+ 	if p := s.snapshot.RequestPolicy; p != nil {
+ 		out.RequestPolicyVersion = p.Version
+ 	}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -21,6 +21,7 @@
+ }
+ 
+ type Entry struct {
++	ProofID          string    `json:"bandwidth_proof_id,omitempty"`
+ 	EvidenceKind     string    `json:"evidence_kind,omitempty"`
+ 	ConfirmationFlow uint64    `json:"confirmation_flow,omitempty"`
+ 	ID               string    `json:"id"`
+@@ -67,12 +68,14 @@
+ }
+ 
+ type EvaluatedEntry struct {
++	reuse *ProofReuse
+ 	Entry
+ 	EffectivePoints float64 `json:"effective_points"`
+ 	Eligibility     string  `json:"eligibility"`
+ }
+ 
+ type Status struct {
++	SupportsProofID       bool   `json:"supports_bandwidth_proof_id,omitempty"`
+ 	SupportsEvidenceScope bool   `json:"supports_evidence_scope,omitempty"`
+ 	SupportsRequestPolicy bool   `json:"supports_request_policy,omitempty"`
+ 	RequestPolicyVersion  string `json:"request_policy_version,omitempty"`
+@@ -107,17 +110,47 @@
+ // PreferredEvidence describes the original preference, even if another
+ // exit won the dial. Never attach source IPs or evidence hosts to a receipt.
+ type PreferredEvidence struct {
+-	EntryID         string  `json:"entry_id"`
+-	Kind            string  `json:"kind"`
+-	SameSource      bool    `json:"same_source"`
+-	SameHost        bool    `json:"same_host"`
+-	ScopeFactor     float64 `json:"scope_factor"`
+-	EffectivePoints float64 `json:"effective_points"`
++	Reuse           *ProofReuse `json:"reuse,omitempty"`
++	EntryID         string      `json:"entry_id"`
++	Kind            string      `json:"kind"`
++	SameSource      bool        `json:"same_source"`
++	SameHost        bool        `json:"same_host"`
++	ScopeFactor     float64     `json:"scope_factor"`
++	EffectivePoints float64     `json:"effective_points"`
++}
++
++// ProofReuse counts delivered ordinary preferences in the preceding 30s.
++// DestinationUses also requires the same source, purpose and destination.
++type ProofReuse struct {
++	ProofID         string  `json:"proof_id"`
++	Uses            int     `json:"prior_uses_30s"`
++	DestinationUses int     `json:"prior_destination_uses_30s"`
++	Factor          float64 `json:"factor"`
++}
++
++// RankWeights compares the same eligible policy tier before dialing. Ranks
++// are one-based, with the original order breaking ties in both rankings.
++type RankWeights struct {
++	Candidates              int                `json:"candidates"`
++	NativeFirst             float64            `json:"native_first_weight"`
++	NativeSecond            *float64           `json:"native_second_weight,omitempty"`
++	NativeLead              *float64           `json:"native_lead,omitempty"`
++	NativeFirstScore        float64            `json:"native_first_score"`
++	WeightedFirstNative     float64            `json:"weighted_first_native_weight"`
++	NativeGap               float64            `json:"native_gap"`
++	WeightedFirstScore      float64            `json:"weighted_first_score"`
++	WeightedFirstNativeRank int                `json:"weighted_first_native_rank"`
++	NativeFirstWeightedRank int                `json:"native_first_weighted_rank"`
++	BeforeRepeatFirst       string             `json:"before_repeat_first"`
++	BeforeRepeatNative      float64            `json:"before_repeat_native_weight"`
++	BeforeRepeatScore       float64            `json:"before_repeat_score"`
++	DisplacedEvidence       *PreferredEvidence `json:"displaced_evidence,omitempty"`
+ }
+ 
+ // SelectionComparison describes one decision using the candidates and cache
+ // already inspected for this request. Rankings are pre-dial preferences.
+ type SelectionComparison struct {
++	Weights *RankWeights `json:"weights,omitempty"`
+ 	// The actual first choice after deprioritization is UDPPreferredID.
+ 	UDPFirstBeforeID       string             `json:"udp_first_before_id,omitempty"`
+ 	UDPPreferredID         string             `json:"udp_preferred_id,omitempty"`

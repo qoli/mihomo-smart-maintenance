@@ -146,6 +146,10 @@
     "destination": "tunnel/statistic/traffic_observation_test.go"
   },
   {
+    "source": "Tests/Contracts/component/smartexternal/feedback_test.go",
+    "destination": "component/smartexternal/feedback_test.go"
+  },
+  {
     "source": "Tests/Contracts/component/smartexternal/store_test.go",
     "destination": "component/smartexternal/store_test.go"
   },

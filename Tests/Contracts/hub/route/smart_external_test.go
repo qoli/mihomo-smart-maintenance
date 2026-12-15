@@ -55,7 +55,7 @@ func TestExternalRewardsControllerAuthenticationAndReadback(t *testing.T) {
 	snapshot.Model = smartexternal.RelativeModel
 	snapshot.RequestPolicy = &smartexternal.RequestPolicy{Version: "request_purpose_v1", DefaultFactor: .5, Rules: []smartexternal.RequestRule{{Host: "app.example", Match: "exact", Purpose: "communication", Factor: .25}}}
 	got = request(http.MethodPut, smartexternal.Path, snapshot, true)
-	if !initial.SupportsRequestPolicy || got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &ack) != nil || ack.RequestPolicyVersion != "request_purpose_v1" {
+	if !initial.SupportsRequestPolicy || !initial.SupportsProofID || got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &ack) != nil || !ack.SupportsProofID || ack.RequestPolicyVersion != "request_purpose_v1" {
 		t.Fatal("request policy negotiation", got.Code, got.Body.String())
 	}
 	snapshot.BaseRevision, snapshot.Revision = 2, 3

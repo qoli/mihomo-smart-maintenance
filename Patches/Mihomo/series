@@ -38,3 +38,5 @@
 0043-scope-general-bandwidth.patch
 0044-observe-udp-trial-order.patch
 0045-fallback-to-smart-group-after-primary-election.patch
+0046-discount-reused-bandwidth-proofs.patch
+0047-adapt-tcp-trial-wait.patch

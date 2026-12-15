@@ -955,5 +955,52 @@
     ],
     "test_suite": "smart-fallback",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0046-discount-reused-bandwidth-proofs.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "折減普通跨主機請求短期反覆沿用的未分類證據，記錄候選權重、名次與重用。",
+    "contracts": [
+      "SC-08"
+    ],
+    "retire_when": "上游提供相同證據識別、重用折扣與候選比較，兼容舊發布端。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_external_observation.go",
+      "component/smartexternal/policy.go",
+      "component/smartexternal/proof_reuse.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a46",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t34"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0047-adapt-tcp-trial-wait.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "按同配置、群組與節點的既往完整等待競速結果調節 TCP 探索首選先行時間。",
+    "contracts": [
+      "SC-09"
+    ],
+    "retire_when": "上游提供同等的 TCP 試用期限、基準採樣隔離及結果回執。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_trial_dial.go",
+      "component/smartexternal/policy.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/tcp_trial.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a47",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t34"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }
