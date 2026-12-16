@@ -1002,5 +1002,54 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0048-key-smart-history-by-endpoint.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "以本機持久化出口識別關聯原生評分、帶寬證據和探索，讓成員替換只改變當下候選。",
+    "contracts": [
+      "SC-02",
+      "SC-08",
+      "SC-09"
+    ],
+    "retire_when": "上游以同等可驗證的出口身分提供跨池及重啟延續、撤銷、過期與舊版協商，獨立契約通過。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/adapter.go",
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_fallback.go",
+      "adapter/outboundgroup/smart_members.go",
+      "adapter/parser.go",
+      "adapter/provider/parser.go",
+      "adapter/provider/provider.go",
+      "adapter/smart_endpoint.go",
+      "component/smart/cache.go",
+      "component/smart/endpoint_stats.go",
+      "component/smart/stats.go",
+      "component/smart/store.go",
+      "component/smartexternal/delivery.go",
+      "component/smartexternal/endpoint.go",
+      "component/smartexternal/endpoint_history.go",
+      "component/smartexternal/policy.go",
+      "component/smartexternal/proof_reuse.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/tcp_trial.go",
+      "component/smartexternal/trial_dial.go",
+      "component/smartexternal/udp_trial.go",
+      "component/smartexternal/wire.go",
+      "config/config.go",
+      "constant/metadata.go",
+      "hub/executor/executor.go",
+      "hub/route/groups.go",
+      "tunnel/statistic/traffic_observation.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a48",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t35"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

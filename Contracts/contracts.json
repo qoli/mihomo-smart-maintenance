@@ -12,20 +12,27 @@
     "source_status": "adopted"
   },
   "SC-02": {
-    "behavior": "成功選舉、快取身分、協定及地址家族隔離；明示 Smart 主池與備援組之間的選舉隔離",
+    "behavior": "成功選舉、快取身分、協定及地址家族隔離；明示 Smart 主池與備援組之間的選舉隔離 0048 受管理的靜態連線與可解析代理鏈按本機 HMAC、目標和協定保存原生資料，群組優先權僅在取用時生效。主池、備援及別名共享相符評分。實際成員、健康和目前策略仍決定是否可用。",
     "watch_paths": [
       "adapter/outboundgroup",
       "component/smart",
       "constant/metadata.go",
       "config/utils.go",
       "config/config.go",
-      "tunnel/tunnel.go"
+      "tunnel/tunnel.go",
+      "adapter/adapter.go",
+      "adapter/parser.go",
+      "adapter/provider/parser.go",
+      "adapter/provider/provider.go",
+      "adapter/smart_endpoint.go",
+      "hub/route/groups.go"
     ],
-    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。 同批試探可按同 URL 成功歷史分組；前組業務撥號懸掛時後組可獨立交付。 0029 將 Twitch 影片 TCP 與 YouTube winner／冷卻範圍分開；使用者接受晚到影片劣化取消較新 winner 的快取成本，既有白名單外連線必須保留。 0045 只在啟用 fallback-group 和 fallback-on 時以嚴格健康條件選主池，分別支援無候選及一輪 TCP 建連／UDP association 失敗。dial-failed 保留一半剩餘期限給備援，依名稱排除本次已啟動的出口。既有串流與 UDP 交付後的無回應不切換。真實訂閱、路由器與產品池更新待驗收。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。 同批試探可按同 URL 成功歷史分組；前組業務撥號懸掛時後組可獨立交付。 0029 將 Twitch 影片 TCP 與 YouTube winner／冷卻範圍分開；使用者接受晚到影片劣化取消較新 winner 的快取成本，既有白名單外連線必須保留。 0045 只在啟用 fallback-group 和 fallback-on 時以嚴格健康條件選主池，分別支援無候選及一輪 TCP 建連／UDP association 失敗。dial-failed 保留一半剩餘期限給備援，依已驗證識別或舊版名稱排除本次已啟動的出口。既有串流與 UDP 交付後的無回應不切換。真實訂閱、路由器與產品池更新待驗收。 0048 無法解析的動態代理鏈不分配可繼承識別。無法可靠對照的舊名稱紀錄不匯入。更換本機密鑰會使舊識別失效。原生儲存沿用容量清理。單一目標查詢不隨機抽樣，排行快取最多 128 個目標、合計 4096 筆，寫入或刪除會使舊排行失效。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
-    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#m02",
-    "source_status": "adopted"
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t35",
+    "source_status": "adopted",
+    "evidence_directory": ".runtime/endpoints-a04"
   },
   "SC-03": {
     "behavior": "區分真實傳輸失敗、取消、期限與端點政策",
@@ -139,7 +146,7 @@
     "evidence_directory": ".runtime/direct-clean-001"
   },
   "SC-08": {
-    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。 使用者的持久開關在啟動及重載時生效，發布快照無法切換開關。 已分類帶寬與舊格式 apply 權重按出口及協定供新請求使用，不要求匹配證據的 Host、來源、地址家族或上層網站群組。同一出口有多份證據時取當下最佳有效分，不累加或延長來源時效。 協商 request_purpose_v1 後，按請求 Host 和可選群組縮放加分，原生權重、輪試、撤銷與到期不變。無策略時仍使用全額。無效規則拒絕整份快照。 協商 supports_evidence_scope 後，未分類證據按同來源同主機、僅同主機、僅同來源、兩者皆不同分別乘 1、0.75、0.5、0，先比較範圍調整分再套用途倍率。 general 請求的來源、主機均已知且與 known_bandwidth 證據皆不同時，先乘 0.25 再比較證據，其他用途不變。 協商 supports_bandwidth_proof_id 後，以不可變證據 ID 計算已交付的普通首選及回退。general 同來源跨主機未分類證據在相同目的過去 30 秒已有三次使用時，再乘 0.5 後比較各出口最佳證據。記錄候選數、權重差、名次與折扣前首位。",
+    "behavior": "版本化快照支持 observe 與 relative apply；新連線使用有期限的有效權重，健康替代出口週期試用，已確認劣化撤回對應證據。 使用者的持久開關在啟動及重載時生效，發布快照無法切換開關。 已分類帶寬與舊格式 apply 權重按出口及協定供新請求使用，不要求匹配證據的 Host、來源、地址家族或上層網站群組。同一出口有多份證據時取當下最佳有效分，不累加或延長來源時效。 協商 request_purpose_v1 後，按請求 Host 和可選群組縮放加分，原生權重、輪試、撤銷與到期不變。無策略時仍使用全額。無效規則拒絕整份快照。 協商 supports_evidence_scope 後，未分類證據按同來源同主機、僅同主機、僅同來源、兩者皆不同分別乘 1、0.75、0.5、0，先比較範圍調整分再套用途倍率。 general 請求的來源、主機均已知且與 known_bandwidth 證據皆不同時，先乘 0.25 再比較證據，其他用途不變。 協商 supports_bandwidth_proof_id 後，以不可變證據 ID 計算已交付的普通首選及回退。general 同來源跨主機未分類證據在相同目的過去 30 秒已有三次使用時，再乘 0.5 後比較各出口最佳證據。記錄候選數、權重差、名次與折扣前首位。 0048 協商 supports_endpoint_id 與 endpoint_mode 後，按已驗證的當前出口查詢和撤回。成員刷新不改配置身分。重載仍隔離舊發布者，快照版本只負責同步。流量標記取實際交付的出口。",
     "watch_paths": [
       "adapter/adapter.go",
       "adapter/outboundgroup/smart.go",
@@ -163,16 +170,29 @@
       "hub/route/smart_external.go",
       "tunnel/statistic/manager.go",
       "tunnel/statistic/traffic_observation.go",
-      "tunnel/tunnel.go"
+      "tunnel/tunnel.go",
+      "adapter/outboundgroup/smart_fallback.go",
+      "adapter/outboundgroup/smart_members.go",
+      "adapter/parser.go",
+      "adapter/provider/parser.go",
+      "adapter/smart_endpoint.go",
+      "component/smartexternal/delivery.go",
+      "component/smartexternal/endpoint.go",
+      "component/smartexternal/endpoint_history.go",
+      "component/smartexternal/tcp_trial.go",
+      "component/smartexternal/trial_dial.go",
+      "component/smartexternal/udp_trial.go",
+      "config/config.go",
+      "hub/route/groups.go"
     ],
-    "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。 回執可比較當次排名與可沿用的原生快取首選，未執行的原生競速勝者為未知。 選中回執提供全額與實際排名。縮放使原生選線接手時，request_policy_native 只記錄撥號前的排名，不能推論通道建立或應用效益。 範圍倍率不等同於用途倍率，回執無法重建所有候選權重。 重用僅記憶體保存最近 4096 次，換配置或停用清空。只觀測同一候選集合的靜態排名，不能還原未執行的撥號結果。",
+    "known_limit": "HTTP 狀態表示模式及接收結果；選中回執表示代理通道建立，應用可用性需獨立交付驗證。傳輸序號辨識獨立連線，無法直接識別加密應用的下載操作。 回執可比較當次排名與可沿用的原生快取首選，未執行的原生競速勝者為未知。 選中回執提供全額與實際排名。縮放使原生選線接手時，request_policy_native 只記錄撥號前的排名，不能推論通道建立或應用效益。 範圍倍率不等同於用途倍率，回執無法重建所有候選權重。 重用僅記憶體保存最近 4096 次，停用或舊模式換配置清空。只觀測同一候選集合的靜態排名，不能還原未執行的撥號結果。 0048 最近五分鐘的實際回應、失敗與下載量供產品選池。目的地多樣性以 64 位元摘要估算。舊發布端按配置及名稱隔離。",
     "candidate_disposition": "new",
     "source_status": "implemented",
-    "evidence_directory": ".runtime/repeat-final",
-    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t34"
+    "evidence_directory": ".runtime/endpoints-a04",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t35"
   },
   "SC-09": {
-    "behavior": "成功交付的 TCP／UDP 探索回執記錄首選結果及撥號耗時。替補成功仍使用 preferred_dial_fallback。只有首選返回明確傳輸錯誤且本次替補成功才納入探索的短期避讓，按 Smart 群組與協定區分。首選實際成功清除同一候選記錄。 TCP 探索首選先行時間取剩餘預算一半與動態上限的較小值，普通 TCP 及 UDP 排程不變。普通評分選中回執記錄首選及替補耗時、原因與原首選證據，不改探索避讓。 同一程序、群組及訂閱端點的 UDP 探索兩小時內連續三次首選超時且替補交付時，優先輪試其他合資格者，無其他候選仍可嘗試。首選或替補交付清除該端點的超時記錄。 有合資格 UDP 候選降序時，記錄同一輪選狀態下忽略降序的首位端點及實際首位端點。 TCP 探索以同配置、群組與節點最近 30 分鐘至多 16 筆兩秒上限樣本為基準。至少 8 筆後，落敗率達 40%、60% 分別調至 1750、1500 ms。縮短三次後重測，只有未受預算縮短的兩秒排程下的首選交付或競速落敗更新基準。",
+    "behavior": "成功交付的 TCP／UDP 探索回執記錄首選結果及撥號耗時。替補成功仍使用 preferred_dial_fallback。只有首選返回明確傳輸錯誤且本次替補成功才納入探索的短期避讓，舊模式按 Smart 群組與協定區分。首選實際成功清除同一候選記錄。 TCP 探索首選先行時間取剩餘預算一半與動態上限的較小值，普通 TCP 及 UDP 排程不變。普通評分選中回執記錄首選及替補耗時、原因與原首選證據，不改探索避讓。 舊模式同一程序、群組及訂閱端點的 UDP 探索兩小時內連續三次首選超時且替補交付時，優先輪試其他合資格者，無其他候選仍可嘗試。首選或替補交付清除該端點的超時記錄。 有合資格 UDP 候選降序時，記錄同一輪選狀態下忽略降序的首位端點及實際首位端點。 舊模式 TCP 探索以同配置、群組與節點最近 30 分鐘至多 16 筆兩秒上限樣本為基準。至少 8 筆後，落敗率達 40%、60% 分別調至 1750、1500 ms。縮短三次後重測，只有未受預算縮短的兩秒排程下的首選交付或競速落敗更新基準。 0048 協商出口模式後，按來源、用途、協定、地址家族與出口識別保留輪試、短期錯誤、TCP 完整等待樣本及 UDP 超時。重啟按原期限恢復，晚到的舊配置回寫無效。",
     "watch_paths": [
       "adapter/adapter.go",
       "adapter/outboundgroup/smart.go",
@@ -188,12 +208,23 @@
       "component/smartexternal/tcp_trial.go",
       "component/smartexternal/trial_dial.go",
       "component/smartexternal/udp_trial.go",
-      "component/smartexternal/wire.go"
+      "component/smartexternal/wire.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_fallback.go",
+      "adapter/outboundgroup/smart_members.go",
+      "adapter/provider/parser.go",
+      "adapter/provider/provider.go",
+      "adapter/smart_endpoint.go",
+      "component/smartexternal/delivery.go",
+      "component/smartexternal/endpoint.go",
+      "component/smartexternal/endpoint_history.go",
+      "component/smartexternal/proof_reuse.go",
+      "hub/executor/executor.go"
     ],
-    "known_limit": "回執描述代理通道或 UDP association 交付。TCP 競速落敗表示選定替補時尚未處理首選結果。取消、期限、請求政策錯誤與既有 UDP 冷卻不計入探索的失敗記錄。全筆未交付時沿用原有錯誤路徑。短期避讓只在記憶體中使用，完整產品價值仍待外部交付與實際流量驗收。 UDP 超時歷史獨立於短期錯誤避讓。只限有來源標記與可識別端點的探索，最多 512 筆，未識別及程序重啟不沿用。 只有同次首位可比較，未撥號的候選耗時未知，舊回執無降序前首位。 記憶體最多保存 512 個 TCP 群組節點組合，不跨配置。先行上限與預定等待均不代表實際節省。",
-    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t34",
+    "known_limit": "回執描述代理通道或 UDP association 交付。TCP 競速落敗表示選定替補時尚未處理首選結果。取消、期限、請求政策錯誤與既有 UDP 冷卻不計入探索的失敗記錄。全筆未交付時沿用原有錯誤路徑。舊模式的短期避讓只在記憶體中使用，完整產品價值仍待外部交付與實際流量驗收。 UDP 超時歷史獨立於短期錯誤避讓。只限有來源標記與可識別端點的探索，最多 512 筆，未識別及舊模式程序重啟不沿用。 只有同次首位可比較，未撥號的候選耗時未知，舊回執無降序前首位。 舊模式記憶體最多保存 512 個 TCP 群組節點組合，不跨配置。先行上限與預定等待均不代表實際節省。 0048 本機紀錄每分鐘批次落盤並於正常關機寫回。異常斷電可能失去最後一批，UDP 回執仍使用程序內識別。每種協定最多 512 個時序紀錄。",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t35",
     "candidate_disposition": "new-user-authorized-behavior",
     "source_status": "implemented",
-    "evidence_directory": ".runtime/repeat-final"
+    "evidence_directory": ".runtime/endpoints-a04"
   }
 }

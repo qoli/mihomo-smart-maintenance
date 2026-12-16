@@ -184,5 +184,29 @@
   {
     "source": "Tests/Contracts/config/smart_fallback_test.go",
     "destination": "config/smart_fallback_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_endpoint_test.go",
+    "destination": "adapter/outboundgroup/smart_endpoint_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/smart_endpoint_test.go",
+    "destination": "adapter/smart_endpoint_test.go"
+  },
+  {
+    "source": "Tests/Contracts/component/smart/endpoint_stats_test.go",
+    "destination": "component/smart/endpoint_stats_test.go"
+  },
+  {
+    "source": "Tests/Contracts/component/smartexternal/endpoint_test.go",
+    "destination": "component/smartexternal/endpoint_test.go"
+  },
+  {
+    "source": "Tests/Contracts/config/smart_endpoint_test.go",
+    "destination": "config/smart_endpoint_test.go"
+  },
+  {
+    "source": "Tests/Contracts/tunnel/statistic/endpoint_test.go",
+    "destination": "tunnel/statistic/endpoint_test.go"
   }
 ]

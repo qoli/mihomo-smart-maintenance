@@ -1,0 +1,2183 @@
+diff --git a/adapter/adapter.go b/adapter/adapter.go
+index 7623cb6..e7f1fa9 100644
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -52,6 +52,7 @@ type internalProxyState struct {
+ }
+ 
+ type Proxy struct {
++	endpointID string
+ 	udpTrialID string
+ 	healthMu   sync.Mutex // Serialize delayed publications with ordinary samples.
+ 	C.ProxyAdapter
+@@ -169,6 +170,12 @@ func (p *Proxy) MarshalJSON() ([]byte, error) {
+ 
+ 	mapping := map[string]any{}
+ 	_ = json.Unmarshal(inner, &mapping)
++	if p.endpointID != "" {
++		mapping["smartEndpointID"] = p.endpointID
++		if d := smartexternal.Default.Delivery(p.endpointID, time.Now()); d != nil {
++			mapping["smartHistory"] = d
++		}
++	}
+ 	mapping["history"] = p.DelayHistory()
+ 	mapping["extra"] = p.ExtraDelayHistories()
+ 	mapping["alive"] = p.alive.Load()
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 6aae86f..da8a63e 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -31,6 +31,7 @@ import (
+ 	"github.com/metacubex/mihomo/component/smart"
+ 	"github.com/metacubex/mihomo/component/smart/lightgbm"
+ 	"github.com/metacubex/mihomo/component/smart/tcpstats"
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/constant/provider"
+ 	"github.com/metacubex/mihomo/log"
+@@ -297,7 +298,9 @@ func (s *Smart) dialSelectedTCP(ctx context.Context, metadata *C.Metadata, selec
+ 	if err != nil {
+ 		if selection.cached != nil && shouldInvalidateSmartDialWinner(ctx, err) {
+ 			now := time.Now()
+-			s.revokeExternalReward(metadata, selection.cached.Proxy, "", "dial-trust-invalidated", now, now)
++			failed := metadata.Clone()
++			failed.ObservationEndpointID, failed.ObservationEndpointName = selection.cached.EndpointID, selection.cached.Proxy
++			s.revokeExternalReward(failed, selection.cached.Proxy, "", "dial-trust-invalidated", now, now)
+ 			target, asn := smartWinnerCacheScope(metadata, selection.asnNumber)
+ 			s.store.DeleteUnwrapResult(s.Name(), s.configName, target, asn, selection.cached)
+ 		}
+@@ -1265,10 +1268,8 @@ func (s *Smart) claimASNEvidence() {
+ }
+ 
+ func (s *Smart) getHistoryConnectStats(metadata *C.Metadata, proxy C.Proxy) int64 {
+-	target := metadata.SmartTarget
+-	proxyName := proxy.Name()
+-	cacheKey := smart.FormatDBKey(smart.KeyTypeStats, s.configName, s.Name(), target, proxyName)
+-	atomicRecord := s.store.GetOrCreateAtomicRecord(cacheKey, s.Name(), s.configName, target, proxyName)
++	k := smart.NativeStatsKey(s.configName, s.Name(), metadata.SmartTarget, proxy, metadata.NetWork == C.UDP)
++	atomicRecord := s.store.NativeRecord(k)
+ 	return atomicRecord.ConnectTime()
+ }
+ 
+@@ -1281,14 +1282,14 @@ func (s *Smart) updateConnectionDuration(record *smart.AtomicStatsRecord, connec
+ 	}
+ }
+ 
+-func (s *Smart) saveStatsRecord(target string, proxy C.Proxy, record *smart.StatsRecord) {
++func (s *Smart) saveNativeStats(k smart.StatsKey, record *smart.StatsRecord) {
+ 	if data, err := json.Marshal(record); err == nil {
+ 		s.store.AppendToGlobalQueue(smart.StoreOperation{
+ 			Type:   smart.OpSaveStats,
+-			Group:  s.Name(),
+-			Config: s.configName,
+-			Target: target,
+-			Node:   proxy.Name(),
++			Group:  k.Group,
++			Config: k.Config,
++			Target: k.Target,
++			Node:   k.Node,
+ 			Data:   data,
+ 		})
+ 	}
+@@ -1423,6 +1424,9 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 		}
+ 	}
+ 
++	if err != nil && downloadTotal == 0 && metadata.Type != C.INNER {
++		smartexternal.Default.RecordDelivery(smartexternal.EndpointOf(proxy), metadata.Host, metadata.NetWork.String(), 0, 0, true, time.Now())
++	}
+ 	var lossRate float64
+ 	var cumulLossRate float64
+ 	var calculatedWeight float64
+@@ -1433,7 +1437,8 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 
+ 	target := metadata.SmartTarget
+ 	wildcardTarget := metadata.WildcardTarget
+-	cacheKey := smart.FormatDBKey(smart.KeyTypeStats, s.configName, s.Name(), target, proxyName)
++	k := smart.NativeStatsKey(s.configName, s.Name(), target, proxy, isUDP)
++	cacheKey := k.CacheKey()
+ 	asnNumber := s.getASNCode(metadata)
+ 	priorityFactor := s.getPriorityFactor(proxyName)
+ 
+@@ -1461,7 +1466,7 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 		weightType = smart.WeightTypeUDP
+ 	}
+ 
+-	lock := smart.GetTargetNodeLock(target, s.Name(), proxyName)
++	lock := smart.GetTargetNodeLock(k.Target, k.Group, k.Node)
+ 	lock.Lock()
+ 	locked := true
+ 	defer func() {
+@@ -1470,7 +1475,7 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 		}
+ 	}()
+ 
+-	atomicRecord := s.store.GetOrCreateAtomicRecord(cacheKey, s.Name(), s.configName, target, proxyName)
++	atomicRecord := s.store.NativeRecord(k)
+ 
+ 	switch {
+ 	case err != nil:
+@@ -1526,6 +1531,9 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 	}
+ 
+ 	oldWeight := atomicRecord.GetWeight(weightType)
++	if k.Shared() {
++		oldWeight *= priorityFactor
++	}
+ 	uploadTotalMB := float64(uploadTotal) / (1024.0 * 1024.0)
+ 	downloadTotalMB := float64(downloadTotal) / (1024.0 * 1024.0)
+ 	maxUploadRateKB := float64(maxUploadRate) / 1024.0
+@@ -1586,8 +1594,13 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 
+ 	newWeight := updateEMA(oldWeight, adjWeight)
+ 	atomicRecord.SetLastUsed(time.Now().Unix())
++	if k.Shared() && priorityFactor > 0 {
++		newWeight /= priorityFactor
++	}
+ 	atomicRecord.SetWeight(weightType, newWeight)
+ 	statsSnapshot := atomicRecord.CreateStatsSnapshot(cacheKey)
++	// Enqueue in the same order as the per-exit updates, even across pools.
++	s.saveNativeStats(k, statsSnapshot)
+ 
+ 	lock.Unlock()
+ 	locked = false
+@@ -1605,8 +1618,6 @@ func (s *Smart) recordConnectionStats(metadata *C.Metadata, proxy C.Proxy,
+ 		}
+ 	}
+ 
+-	s.saveStatsRecord(target, proxy, statsSnapshot)
+-
+ 	if s.collectData {
+ 		collectedWeight := adjWeight / priorityFactor
+ 		if isDegraded || failedBlock {
+@@ -2327,6 +2338,9 @@ func (s *Smart) InitSmart() {
+ 	s.startTimedTask(1*time.Minute, prefetchInterval, "Group hostFailLimit refresh", s.applyHostFailLimit, false)
+ 	s.startTimedTask(10*time.Minute, cleanupInterval, "Group old records clean up", func() {
+ 		s.store.CleanupOldRecords(s.Name(), s.configName)
++		if smartexternal.IndexMembers(s.GetProxies(false)) != nil {
++			s.store.CleanupEndpointRecords()
++		}
+ 	}, false)
+ 	if s.collectData {
+ 		s.dataCollector = lightgbm.GetCollector()
+@@ -2394,6 +2408,9 @@ func (s *Smart) startTimedTask(initialDelay, interval time.Duration, taskName st
+ 
+ func (s *Smart) runPrefetch() {
+ 	proxies := s.GetProxies(true)
++	if smartexternal.IndexMembers(proxies) != nil {
++		return
++	}
+ 	proxyMap := make(map[string]bool, len(proxies))
+ 	for _, proxy := range proxies {
+ 		proxyMap[proxy.Name()] = true
+@@ -2403,7 +2420,7 @@ func (s *Smart) runPrefetch() {
+ 
+ func (s *Smart) updateNodeRanking() {
+ 	proxies := s.GetProxies(true)
+-	rankingWrapper, _ := s.store.GetNodeWeightRankingCache(s.Name(), s.configName)
++	rankingWrapper, _ := s.store.CurrentRanking(s.Name(), s.configName, proxies)
+ 
+ 	if len(rankingWrapper.Result) > 0 {
+ 		now := time.Now().Unix()
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+index f797957..a9439e2 100644
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -58,7 +58,7 @@ func (s *Smart) storeDialWinner(metadata *C.Metadata, asnNumber string, proxy C.
+ 		}
+ 	}
+ 	s.store.StoreUnwrapResult(s.Name(), s.configName, target, asn, smart.UnwrapResult{
+-		Proxy: proxy.Name(), SelectedAt: time.Now(), EligibleHigher: higher,
++		Proxy: proxy.Name(), EndpointID: smartexternal.EndpointOf(proxy), SelectedAt: time.Now(), EligibleHigher: higher,
+ 	})
+ }
+ 
+@@ -81,7 +81,13 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 	}
+ 	var relative smartexternal.Selection
+ 	if s.selected.Load() == "" {
+-		relative = smartexternal.Default.Selection(ctx, smartexternal.RequestScope(ctx, metadata, s.Name()), time.Now())
++		q := smartexternal.RequestScope(ctx, metadata, s.Name())
++		if members != nil {
++			q.Members = members.endpoints
++		} else {
++			q.Members = smartexternal.IndexMembers(all)
++		}
++		relative = smartexternal.Default.Selection(ctx, q, time.Now())
+ 	}
+ 	if relative.Request > 0 {
+ 		log.Debugln("[Smart] Relative request: group=[%s] host=[%s] request=%d revision=%d trial=%t bonus=%t", s.Name(), metadata.ObservationHost, relative.Request, relative.Revision, relative.Trial, relative.HasBonus)
+@@ -162,7 +168,7 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 		return smartDialSelection{}, fmt.Errorf("smart selection winner %q is cooling down for %s", winner, metadata.WildcardTarget)
+ 	}
+ 	result, _ := s.store.GetUnwrapResult(s.Name(), s.configName, state.cacheTarget, state.cacheASN)
+-	if result != nil && result.Proxy != winner {
++	if result != nil && (result.Proxy != winner || result.EndpointID != smartexternal.EndpointOf(proxy)) {
+ 		result = nil
+ 	}
+ 	log.Debugln("[Smart] Selection follower uses published winner: group=[%s] target=[%s] node=[%s]", s.Name(), metadata.SmartTarget, winner)
+@@ -221,6 +227,10 @@ func (s *Smart) finishDialSelection(ctx context.Context, selection smartDialSele
+ }
+ 
+ func (s *Smart) updateDialWinner(metadata *C.Metadata, selection smartDialSelection, proxy C.Proxy) {
++	if id := smartexternal.EndpointOf(proxy); id != "" {
++		metadata.ObservationEndpointName = proxy.Name()
++		metadata.ObservationEndpointID = id
++	}
+ 	if selection.externalReceipt != nil {
+ 		selection.externalReceipt(proxy.Name())
+ 		return
+@@ -330,6 +340,10 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 		key: smartSelectionFlightKey(s.configName, s.Name(), cacheTarget, metadata), cacheTarget: cacheTarget, cacheASN: cacheASN,
+ 	}
+ 
++	// A follower may not inherit an in-flight election from older members.
++	if opts.members != nil && opts.members.endpoints != nil {
++		state.key += fmt.Sprintf("\x00members:%d", opts.members.generation)
++	}
+ 	if selected := s.selected.Load(); selected != "" {
+ 		if proxy, err := opts.members.find(proxies, selected); err == nil {
+ 			state.fixed = true
+@@ -340,7 +354,7 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 	if !opts.fresh {
+ 		state.cached, state.cacheExpired = s.store.GetUnwrapResult(s.Name(), s.configName, cacheTarget, cacheASN)
+ 		if state.cached != nil {
+-			if proxy, err := opts.members.find(proxies, state.cached.Proxy); err == nil {
++			if proxy, err := opts.members.find(proxies, state.cached.Proxy); err == nil && smartexternal.EndpointOf(proxy) == state.cached.EndpointID {
+ 				eligibility := s.proxyEligibility(metadata)
+ 				if eligibility.exclusion(proxy) == "" {
+ 					if opts.checkPriority && !state.cacheExpired && (opts.members == nil || s.getPriorityFactor(state.cached.Proxy) != opts.members.maxPriority) {
+@@ -348,6 +362,8 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 					}
+ 					return []C.Proxy{proxy}, asnNumber, state
+ 				}
++			} else {
++				state.cached = nil
+ 			}
+ 		}
+ 	}
+@@ -356,8 +372,21 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 	}
+ 
+ 	isUDP := metadata.NetWork == C.UDP
++	var index *smartexternal.EndpointIndex
++	if opts.members != nil {
++		index = opts.members.endpoints
++	} else {
++		index = smartexternal.IndexMembers(proxies)
++	}
+ 	sfKey := smart.FormatDBKey(metadata.SmartTarget, metadata.NetWork.String())
++	if index != nil {
++		sfKey = "endpoint:" + sfKey
++	}
+ 	resultRank, _, _ := s.freshNodesGroup.Do(sfKey, func() (nodeResult, error) {
++		if index != nil {
++			ids, w := s.store.EndpointWeights(metadata.SmartTarget, isUDP)
++			return nodeResult{names: ids, weights: w}, nil
++		}
+ 		names, weights := s.store.GetPrefetchResult(s.Name(), s.configName, metadata.SmartTarget, isUDP)
+ 		if len(names) == 0 {
+ 			names, weights, _ = s.store.GetBestProxyForTarget(s.Name(), s.configName, metadata.SmartTarget, isUDP)
+@@ -365,6 +394,9 @@ func (s *Smart) selectProxiesWithState(metadata *C.Metadata, proxies []C.Proxy,
+ 		return nodeResult{names: names, weights: weights}, nil
+ 	})
+ 	names, weights := resultRank.names, resultRank.weights
++	if index != nil {
++		names, weights = smart.ProjectWeights(index, names, weights, s.getPriorityFactor)
++	}
+ 	limit := maxSelected
+ 	if opts.fullRanking {
+ 		limit = len(proxies)
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+index 26acdbe..ec86c00 100644
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -37,7 +37,11 @@ func (s *Smart) revokeExternalReward(metadata *C.Metadata, node, flow, reason st
+ 	if metadata.DstIP.Unmap().Is4() {
+ 		family = "ipv4"
+ 	}
+-	smartexternal.Default.Revoke(identity, smartexternal.Revocation{SourceIP: metadata.SrcIP.Unmap().String(), AddressFamily: family, Destination: host, Network: metadata.NetWork.String(), Group: s.Name(), Node: node, At: at, Until: until, Reason: reason, FlowID: flow})
++	endpoint := ""
++	if metadata.ObservationEndpointName == node {
++		endpoint = metadata.ObservationEndpointID
++	}
++	smartexternal.Default.Revoke(identity, smartexternal.Revocation{EndpointID: endpoint, SourceIP: metadata.SrcIP.Unmap().String(), AddressFamily: family, Destination: host, Network: metadata.NetWork.String(), Group: s.Name(), Node: node, At: at, Until: until, Reason: reason, FlowID: flow})
+ }
+ 
+ // Trials and awarded requests use a one-request preference. Neither writes a
+@@ -233,7 +237,7 @@ func (s *Smart) relativeSelection(metadata *C.Metadata, all []C.Proxy, members *
+ 			if choice.Deferred > 0 {
+ 				c.UDPFirstBeforeID = endpoints[choice.BeforeDeprioritization]
+ 			}
+-			smartexternal.Default.RecordUDPTrial(view, c.UDPPreferredID, c.UDPWinnerID, c.FallbackReason, now)
++			smartexternal.Default.RecordUDPTrial(view, view.UDPKey(preferredNode, c.UDPPreferredID), view.UDPKey(actual, c.UDPWinnerID), c.FallbackReason, now)
+ 		}
+ 		if view.Trial && (!fallback || receipt.preferredOutcome == smartTrialPreferredError) {
+ 			smartexternal.Default.RecordTrialDial(view, preferredNode, !fallback, now)
+diff --git a/adapter/outboundgroup/smart_fallback.go b/adapter/outboundgroup/smart_fallback.go
+index 40e2435..fcf94a2 100644
+--- a/adapter/outboundgroup/smart_fallback.go
++++ b/adapter/outboundgroup/smart_fallback.go
+@@ -8,6 +8,7 @@ import (
+ 	"strings"
+ 	"time"
+ 
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/log"
+ 	"github.com/metacubex/mihomo/tunnel"
+@@ -60,13 +61,20 @@ type smartAttempts struct {
+ 	names map[string]bool
+ }
+ 
++func attemptKey(p C.Proxy) string {
++	if id := smartexternal.EndpointOf(p); id != "" {
++		return "\x00endpoint:" + id
++	}
++	return p.Name()
++}
++
+ // Called by the election owner at launch, never by racing dial goroutines.
+ func (s *Smart) notePrimaryAttempt(ctx context.Context, proxy C.Proxy) {
+ 	if s.fallback == nil {
+ 		return
+ 	}
+ 	if a, _ := ctx.Value(smartAttemptKey{}).(*smartAttempts); a != nil && a.owner == s {
+-		a.names[proxy.Name()] = true
++		a.names[attemptKey(proxy)] = true
+ 	}
+ }
+ 
+@@ -109,7 +117,7 @@ func (s *Smart) dialMembers(ctx context.Context) ([]C.Proxy, string) {
+ 	kept := make([]C.Proxy, 0, len(all))
+ 	var excluded []string
+ 	for _, p := range all {
+-		if b.skip[p.Name()] {
++		if b.skip[attemptKey(p)] {
+ 			excluded = append(excluded, p.Name())
+ 			continue
+ 		}
+diff --git a/adapter/outboundgroup/smart_members.go b/adapter/outboundgroup/smart_members.go
+index 1a73597..e2e6105 100644
+--- a/adapter/outboundgroup/smart_members.go
++++ b/adapter/outboundgroup/smart_members.go
+@@ -3,12 +3,14 @@ package outboundgroup
+ import (
+ 	"math"
+ 
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ )
+ 
+ // GroupBase publishes a new backing array whenever provider membership changes.
+ // Keep the slice alive so a later generation cannot reuse its address.
+ type smartMembers struct {
++	endpoints   *smartexternal.EndpointIndex
+ 	generation  uint64
+ 	all         []C.Proxy
+ 	byName      map[string]int
+@@ -31,7 +33,7 @@ func (s *Smart) memberIndex(all []C.Proxy) *smartMembers {
+ 	if matches(current) {
+ 		return current
+ 	}
+-	m := &smartMembers{all: all, byName: make(map[string]int, len(all))}
++	m := &smartMembers{all: all, endpoints: smartexternal.IndexMembers(all), byName: make(map[string]int, len(all))}
+ 	if current != nil {
+ 		m.generation = current.generation + 1
+ 	}
+diff --git a/adapter/parser.go b/adapter/parser.go
+index f58de48..b4134ff 100644
+--- a/adapter/parser.go
++++ b/adapter/parser.go
+@@ -250,10 +250,12 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
+ 	proxy = outbound.NewAutoCloseProxyAdapter(proxy)
+ 	p := NewProxy(proxy)
+ 	p.udpTrialID = udpTrialIdentity(mapping, opt.ProviderName)
++	p.endpointID = opt.endpoints.Identify(mapping)
+ 	return p, nil
+ }
+ 
+ type proxyOption struct {
++	endpoints    *EndpointCatalog
+ 	DialerForAPI C.Dialer
+ 	TunnelForAPI C.Tunnel
+ 	ProviderName string
+diff --git a/adapter/provider/parser.go b/adapter/provider/parser.go
+index 5d01793..ca24d8a 100644
+--- a/adapter/provider/parser.go
++++ b/adapter/provider/parser.go
+@@ -5,6 +5,7 @@ import (
+ 	"fmt"
+ 	"time"
+ 
++	"github.com/metacubex/mihomo/adapter"
+ 	"github.com/metacubex/mihomo/common/structure"
+ 	"github.com/metacubex/mihomo/common/utils"
+ 	"github.com/metacubex/mihomo/component/resource"
+@@ -44,7 +45,7 @@ type proxyProviderSchema struct {
+ 	Header      map[string][]string `provider:"header,omitempty"`
+ }
+ 
+-func ParseProxyProvider(name string, mapping map[string]any, tunnel C.Tunnel) (P.ProxyProvider, error) {
++func ParseProxyProvider(name string, mapping map[string]any, tunnel C.Tunnel, catalogs ...*adapter.EndpointCatalog) (P.ProxyProvider, error) {
+ 	decoder := structure.NewDecoder(structure.Option{TagName: "provider", WeaklyTypedInput: true})
+ 
+ 	schema := &proxyProviderSchema{
+@@ -70,7 +71,10 @@ func ParseProxyProvider(name string, mapping map[string]any, tunnel C.Tunnel) (P
+ 	}
+ 	hc := NewHealthCheck([]C.Proxy{}, schema.HealthCheck.URL, uint(schema.HealthCheck.TestTimeout), hcInterval, schema.HealthCheck.Lazy, expectedStatus)
+ 
+-	parser, err := NewProxiesParser(name, tunnel, schema.Filter, schema.ExcludeFilter, schema.ExcludeType, schema.DialerProxy, schema.Override, schema.AgeSecretKey)
++	if schema.Type != "file" {
++		catalogs = nil
++	}
++	parser, err := NewProxiesParser(name, tunnel, schema.Filter, schema.ExcludeFilter, schema.ExcludeType, schema.DialerProxy, schema.Override, schema.AgeSecretKey, catalogs...)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/adapter/provider/provider.go b/adapter/provider/provider.go
+index 4bd368b..c188386 100644
+--- a/adapter/provider/provider.go
++++ b/adapter/provider/provider.go
+@@ -104,9 +104,9 @@ func (bp *baseProvider) RegisterHealthCheckTask(url string, expectedStatus utils
+ func (bp *baseProvider) setProxies(proxies []C.Proxy) {
+ 	bp.mutex.Lock()
+ 	defer bp.mutex.Unlock()
+-	// A provider payload can replace a same-named endpoint without a YAML reload.
+-	// Retire only external advice; native selection and health stay unchanged.
+-	smartexternal.Default.ResetConfiguration()
++	// Endpoint-aware publishers can only reward a verified current member.
++	// Preserve the name-based fence for legacy publishers.
++	smartexternal.Default.ProviderChanged()
+ 	bp.proxies = proxies
+ 	bp.version += 1
+ 	bp.healthCheck.setProxies(proxies)
+@@ -344,7 +344,11 @@ func (cp *CompatibleProvider) Close() error {
+ 	return cp.compatibleProvider.Close()
+ }
+ 
+-func NewProxiesParser(pdName string, tunnel C.Tunnel, filter string, excludeFilter string, excludeType string, dialerProxy string, override overrideSchema, ageSecretKey string) (resource.Parser[[]C.Proxy], error) {
++func NewProxiesParser(pdName string, tunnel C.Tunnel, filter string, excludeFilter string, excludeType string, dialerProxy string, override overrideSchema, ageSecretKey string, catalogs ...*adapter.EndpointCatalog) (resource.Parser[[]C.Proxy], error) {
++	var catalog *adapter.EndpointCatalog
++	if len(catalogs) > 0 {
++		catalog = catalogs[0]
++	}
+ 	var excludeTypeArray []string
+ 	if excludeType != "" {
+ 		excludeTypeArray = strings.Split(excludeType, "|")
+@@ -450,7 +454,7 @@ func NewProxiesParser(pdName string, tunnel C.Tunnel, filter string, excludeFilt
+ 					return nil, fmt.Errorf("proxy %d override error: %w", idx, err)
+ 				}
+ 
+-				proxy, err := adapter.ParseProxy(mapping, adapter.WithTunnelForAPI(tunnel), adapter.WithProviderName(pdName))
++				proxy, err := adapter.ParseProxy(mapping, adapter.WithTunnelForAPI(tunnel), adapter.WithProviderName(pdName), adapter.WithEndpointCatalog(catalog))
+ 				if err != nil {
+ 					return nil, fmt.Errorf("proxy %d error: %w", idx, err)
+ 				}
+diff --git a/adapter/smart_endpoint.go b/adapter/smart_endpoint.go
+new file mode 100644
+index 0000000..e7eef24
+--- /dev/null
++++ b/adapter/smart_endpoint.go
+@@ -0,0 +1,158 @@
++package adapter
++
++import (
++	"crypto/hmac"
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++)
++
++// EndpointCatalog is immutable after parsing the static list. File providers
++// receive the same catalog, not the credentials of unrelated static proxies.
++type EndpointCatalog struct {
++	key     []byte
++	static  map[string]string
++	allowed map[string]bool
++}
++
++func (p *Proxy) SmartEndpointID() string { return p.endpointID }
++
++// Publish a fully written key without replacing one created by another parser.
++// Never rotate a damaged key silently or put the key in a config or API.
++func endpointKey(home string) ([]byte, error) {
++	path := filepath.Join(home, "smart-endpoint.key")
++	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
++		var key [32]byte
++		if _, err := rand.Read(key[:]); err != nil {
++			return nil, err
++		}
++		f, err := os.CreateTemp(home, ".endpoint-key-*")
++		if err != nil {
++			return nil, err
++		}
++		defer os.Remove(f.Name())
++		_, err = f.Write(key[:])
++		if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
++			return nil, err
++		}
++		if err = os.Link(f.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
++			return nil, err
++		}
++	}
++	fi, err := os.Lstat(path)
++	if err != nil {
++		return nil, err
++	}
++	if !fi.Mode().IsRegular() || fi.Size() != 32 || fi.Mode().Perm()&0077 != 0 {
++		return nil, errors.New("invalid endpoint key file or permissions")
++	}
++	b, err := os.ReadFile(path)
++	if err != nil {
++		return nil, err
++	}
++	if len(b) != 32 {
++		return nil, errors.New("invalid endpoint key length")
++	}
++	return b, nil
++}
++
++func managedLeaf(m map[string]any) bool {
++	source, _ := m["x-localclash-source"].(string)
++	if len(source) != 64 {
++		return false
++	}
++	_, err := hex.DecodeString(source)
++	server, _ := m["server"].(string)
++	return err == nil && server != "" && m["type"] != nil
++}
++
++func NewEndpointCatalog(home string, proxies []map[string]any) (*EndpointCatalog, error) {
++	defs := make(map[string]map[string]any)
++	for _, m := range proxies {
++		if n, _ := m["name"].(string); n != "" && managedLeaf(m) {
++			defs[n] = m
++		}
++	}
++	if len(defs) == 0 {
++		return nil, nil
++	}
++	key, err := endpointKey(home)
++	if err != nil {
++		return nil, fmt.Errorf("Smart endpoint identity: %w", err)
++	}
++	c := &EndpointCatalog{key: key, static: map[string]string{}, allowed: map[string]bool{}}
++	// Dynamic policy groups, cycles and unresolved hops have no stable identity.
++	var resolve func(string) string
++	resolve = func(name string) string {
++		if id, ok := c.static[name]; ok {
++			return id
++		}
++		m := defs[name]
++		if m == nil {
++			return ""
++		}
++		c.static[name] = ""
++		if d, _ := m["dialer-proxy"].(string); d != "" {
++			resolve(d)
++		}
++		id := c.digest(m)
++		if id != "" {
++			c.static[name] = id
++			c.allowed[id] = true
++		}
++		return id
++	}
++	for name := range defs {
++		resolve(name)
++	}
++	return c, nil
++}
++
++func (c *EndpointCatalog) digest(m map[string]any) string {
++	options := make(map[string]any, len(m))
++	for k, v := range m {
++		switch k {
++		case "name", "x-localclash-source", "x-localclash-statsig-country":
++		case "dialer-proxy":
++			name, ok := v.(string)
++			if !ok {
++				return ""
++			}
++			if name != "" {
++				hop := c.static[name]
++				if hop == "" {
++					return ""
++				}
++				options[k] = hop
++			}
++		default:
++			options[k] = v
++		}
++	}
++	mac := hmac.New(sha256.New, c.key)
++	mac.Write([]byte("smart.endpoint.v1\x00"))
++	if err := json.NewEncoder(mac).Encode(options); err != nil {
++		return ""
++	}
++	return hex.EncodeToString(mac.Sum(nil))
++}
++
++func (c *EndpointCatalog) Identify(m map[string]any) string {
++	if c == nil || !managedLeaf(m) {
++		return ""
++	}
++	id := c.digest(m)
++	if !c.allowed[id] {
++		return ""
++	}
++	return id
++}
++
++func WithEndpointCatalog(c *EndpointCatalog) ProxyOption {
++	return func(o *proxyOption) { o.endpoints = c }
++}
+diff --git a/component/smart/cache.go b/component/smart/cache.go
+index ad9f28f..2e19da9 100644
+--- a/component/smart/cache.go
++++ b/component/smart/cache.go
+@@ -54,6 +54,7 @@ type (
+ 	// UnwrapResult is immutable after publication. Its identity distinguishes
+ 	// elections that happen to select the same proxy.
+ 	UnwrapResult struct {
++		EndpointID     string
+ 		Proxy          string
+ 		SelectedAt     time.Time
+ 		EligibleHigher map[string]struct{}
+@@ -354,6 +355,7 @@ func (s *Store) clearCache(level string, config string, group string) {
+ 	defer unwrapCacheMu.Unlock()
+ 
+ 	if level == "all" {
++		s.endpointRanks.clear()
+ 		targetCache.Clear()
+ 		unwrapCache.Clear()
+ 		recordCache.Clear()
+diff --git a/component/smart/endpoint_stats.go b/component/smart/endpoint_stats.go
+new file mode 100644
+index 0000000..d41a5f2
+--- /dev/null
++++ b/component/smart/endpoint_stats.go
+@@ -0,0 +1,201 @@
++package smart
++
++import (
++	"crypto/sha256"
++	"encoding/hex"
++	"sort"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	"github.com/metacubex/mihomo/component/smartexternal"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// A filename cannot contain NUL. The reserved namespace can never alias a
++// configuration, a group chosen by the user or a display-name stats record.
++const (
++	endpointConfig = "\x00smart-endpoint-v1"
++	endpointGroup  = "native"
++)
++
++type StatsKey struct{ Config, Group, Target, Node string }
++
++func statsTarget(target string, isUDP bool) string {
++	if isUDP {
++		target = "udp\x00" + target
++	} else {
++		target = "tcp\x00" + target
++	}
++	h := sha256.Sum256([]byte(target))
++	return hex.EncodeToString(h[:])
++}
++
++func NativeStatsKey(config, group, target string, p C.Proxy, isUDP bool) StatsKey {
++	if id := smartexternal.EndpointOf(p); id != "" {
++		return StatsKey{endpointConfig, endpointGroup, statsTarget(target, isUDP), id}
++	}
++	return StatsKey{config, group, target, p.Name()}
++}
++
++func (k StatsKey) Shared() bool { return k.Config == endpointConfig }
++func (k StatsKey) CacheKey() string {
++	return FormatDBKey(KeyTypeStats, k.Config, k.Group, k.Target, k.Node)
++}
++
++func (s *Store) NativeRecord(k StatsKey) *AtomicStatsRecord {
++	return s.GetOrCreateAtomicRecord(k.CacheKey(), k.Group, k.Config, k.Target, k.Node)
++}
++
++// Keep only immutable target rankings, never projected member names. One
++// global generation guards insertion by readers overlapping a queued write,
++// a commit or a deletion. Writes evict only their own cached target.
++type endpointRankCache struct {
++	mu         sync.Mutex
++	generation uint64
++	slots      map[string]endpointRank
++	size       int
++}
++
++type endpointRank struct {
++	ids     []string
++	weights []float64
++	until   time.Time
++}
++
++func (c *endpointRankCache) load(target string) (endpointRank, uint64) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	r := c.slots[target]
++	if !time.Now().Before(r.until) {
++		r = endpointRank{}
++	}
++	return r, c.generation
++}
++
++func (c *endpointRankCache) remember(target string, generation uint64, ids []string, weights []float64) {
++	const maxIDs = 4096
++	if len(ids) == 0 || len(ids) > maxIDs {
++		return
++	}
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.generation != generation {
++		return
++	}
++	if c.slots == nil {
++		c.slots = make(map[string]endpointRank)
++	}
++	c.remove(target)
++	for len(c.slots) >= 128 || c.size+len(ids) > maxIDs {
++		var oldest string
++		for key, r := range c.slots {
++			if oldest == "" || r.until.Before(c.slots[oldest].until) {
++				oldest = key
++			}
++		}
++		c.remove(oldest)
++	}
++	c.slots[target] = endpointRank{ids, weights, time.Now().Add(15 * time.Second)}
++	c.size += len(ids)
++}
++
++func (c *endpointRankCache) remove(target string) {
++	c.size -= len(c.slots[target].ids)
++	delete(c.slots, target)
++}
++
++func (c *endpointRankCache) changed(ops []StoreOperation) {
++	for i := range ops {
++		op := &ops[i]
++		if op.Config == endpointConfig && op.Group == endpointGroup {
++			c.mu.Lock()
++			c.generation++
++			c.remove(op.Target)
++			c.mu.Unlock()
++		}
++	}
++}
++
++func (c *endpointRankCache) clear() {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	c.generation++
++	c.slots = nil
++	c.size = 0
++}
++
++// Return IDs only. A singleflight result can straddle a provider refresh.
++// The caller resolves it against its own immutable member index afterwards.
++func (s *Store) EndpointWeights(target string, udp bool) ([]string, []float64) {
++	if target == "" {
++		return nil, nil
++	}
++	key := statsTarget(target, udp)
++	cached, gen := s.endpointRanks.load(key)
++	if cached.ids != nil {
++		return cached.ids, cached.weights
++	}
++	records, err := s.GetStatsForTarget(endpointGroup, endpointConfig, key, "")
++	if err != nil || len(records) == 0 {
++		return nil, nil
++	}
++	ids, weights, _ := s.bestProxyForTargetFrom(map[string]map[string][]byte{key: records}, endpointGroup, endpointConfig, key, udp)
++	s.endpointRanks.remember(key, gen, ids, weights)
++	return ids, weights
++}
++
++func ProjectWeights(index *smartexternal.EndpointIndex, ids []string, weights []float64, priority func(string) float64) ([]string, []float64) {
++	var ranked []NodeWithWeight
++	for i, id := range ids {
++		for _, name := range index.Names[id] {
++			ranked = append(ranked, NodeWithWeight{Node: name, Weight: weights[i] * priority(name)})
++		}
++	}
++	sort.Slice(ranked, func(i, j int) bool {
++		if ranked[i].Weight != ranked[j].Weight {
++			return ranked[i].Weight > ranked[j].Weight
++		}
++		return ranked[i].Node < ranked[j].Node
++	})
++	names := make([]string, len(ranked))
++	adjusted := make([]float64, len(ranked))
++	for i, n := range ranked {
++		names[i], adjusted[i] = n.Node, n.Weight
++	}
++	return names, adjusted
++}
++
++// Only a presentation cache contains names. Drop stale rows immediately on
++// removal or same-name replacement, including rankings from legacy builds.
++func (s *Store) CurrentRanking(group, config string, proxies []C.Proxy) (NodeRank, error) {
++	r, err := s.GetNodeWeightRankingCache(group, config)
++	if err != nil {
++		return r, err
++	}
++	index := smartexternal.IndexMembers(proxies)
++	if index == nil && r.EndpointIDs == nil {
++		return r, nil
++	}
++	if index == nil || r.EndpointIDs == nil {
++		return NodeRank{}, nil
++	}
++	var rows []NodeRankItem
++	for _, row := range r.Result {
++		if id := index.IDs[row.Name]; id != "" && r.EndpointIDs[row.Name] == id {
++			rows = append(rows, row)
++		}
++	}
++	r.Result = rows
++	return r, nil
++}
++
++var lastEndpointCleanup atomic.Int64
++
++func (s *Store) CleanupEndpointRecords() {
++	now := time.Now().Unix()
++	prev := lastEndpointCleanup.Load()
++	if now-prev >= 600 && lastEndpointCleanup.CompareAndSwap(prev, now) {
++		s.CleanupOldRecords(endpointGroup, endpointConfig)
++	}
++}
+diff --git a/component/smart/stats.go b/component/smart/stats.go
+index fad4dc8..44a3a50 100644
+--- a/component/smart/stats.go
++++ b/component/smart/stats.go
+@@ -14,6 +14,7 @@ import (
+ 	"github.com/metacubex/mihomo/common/atomic"
+ 	"github.com/metacubex/mihomo/common/lru"
+ 	"github.com/metacubex/mihomo/common/xsync"
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/log"
+ )
+@@ -139,8 +140,9 @@ type NodeRankItem struct {
+ }
+ 
+ type NodeRank struct {
+-	LastUpdated int64          `json:"last_updated"`
+-	Result      []NodeRankItem `json:"result"`
++	EndpointIDs map[string]string `json:"endpoint_ids,omitempty"`
++	LastUpdated int64             `json:"last_updated"`
++	Result      []NodeRankItem    `json:"result"`
+ }
+ 
+ type targetMinHeap []ActiveTarget
+@@ -460,12 +462,26 @@ func (s *Store) GetNodeWeightRanking(group, config, testUrl string, proxies []C.
+ 	prefetchLimit := globalCacheParams.MaxTargets / 2
+ 	globalCacheParams.mutex.RUnlock()
+ 
+-	activeTargets := s.GetActiveTargets(group, config, prefetchLimit)
+-
++	index := smartexternal.IndexMembers(proxies)
++	var activeTargets []ActiveTarget
++	var records map[string]map[string][]byte
++	if index != nil {
++		records, _ = s.GetAllStats(endpointGroup, endpointConfig)
++		activeTargets = activeTargetsFrom(records, prefetchLimit)
++	} else {
++		activeTargets = s.GetActiveTargets(group, config, prefetchLimit)
++	}
+ 	nodeScores := make(map[string]float64, len(proxies))
+ 
+ 	for _, ad := range activeTargets {
+-		nodes, weights := s.GetPrefetchResult(group, config, ad.Target, ad.IsUDP)
++		var nodes []string
++		var weights []float64
++		if index != nil {
++			ids, base, _ := s.bestProxyForTargetFrom(records, endpointGroup, endpointConfig, ad.Target, ad.IsUDP)
++			nodes, weights = ProjectWeights(index, ids, base, func(string) float64 { return 1 })
++		} else {
++			nodes, weights = s.GetPrefetchResult(group, config, ad.Target, ad.IsUDP)
++		}
+ 		limit := len(nodes)
+ 		if len(weights) < limit {
+ 			limit = len(weights)
+@@ -551,6 +567,9 @@ func (s *Store) GetNodeWeightRanking(group, config, testUrl string, proxies []C.
+ 		}
+ 
+ 		wrapper := NodeRank{LastUpdated: time.Now().Unix(), Result: resultItems}
++		if index != nil {
++			wrapper.EndpointIDs = index.IDs
++		}
+ 		s.StoreNodeWeightRanking(group, config, wrapper)
+ 		return wrapper, nil
+ 	}
+@@ -665,6 +684,10 @@ func (s *Store) GetActiveTargets(group, config string, limit int) []ActiveTarget
+ 		return nil
+ 	}
+ 
++	return activeTargetsFrom(allStats, limit)
++}
++
++func activeTargetsFrom(allStats map[string]map[string][]byte, limit int) []ActiveTarget {
+ 	h := &targetMinHeap{}
+ 	heap.Init(h)
+ 
+diff --git a/component/smart/store.go b/component/smart/store.go
+index 1e44e09..6e8c1e9 100644
+--- a/component/smart/store.go
++++ b/component/smart/store.go
+@@ -61,7 +61,7 @@ var (
+ )
+ 
+ type (
+-	Store struct{}
++	Store struct{ endpointRanks endpointRankCache }
+ 
+ 	StoreOperation struct {
+ 		Type    int
+@@ -275,6 +275,7 @@ func (s *Store) AppendToGlobalQueue(operations ...StoreOperation) {
+ 	}
+ 
+ 	snapshot := opQueue.append(operations)
++	s.endpointRanks.changed(operations)
+ 	if len(snapshot) == 0 {
+ 		return
+ 	}
+@@ -549,6 +550,7 @@ func (s *Store) BatchSave(operations []StoreOperation) error {
+ 	if err != nil {
+ 		log.Debugln("[SmartStore] Batch save operation failed: %v", err)
+ 	}
++	s.endpointRanks.changed(operations)
+ 
+ 	return err
+ }
+@@ -705,6 +707,13 @@ func (s *Store) GetSubBytesByPath(prefix string) (map[string][]byte, error) {
+ 		maxResults = configMaxTargets
+ 	}
+ 
++	// The active-target budget is not a sample size for a shared target.
++	// Native retention is bounded by CleanupEndpointRecords. Never randomly
++	// omit retained exits just because they occur in several Smart groups.
++	if keyType == KeyTypeStats && config == endpointConfig && group == endpointGroup {
++		maxResults = -1
++	}
++
+ 	// A narrow read answers from its own key or its own subtree: one exact lookup is cheaper
+ 	// than sweeping a whole group view, and it keeps group sized views out of the cache.
+ 	leaf := false
+@@ -847,6 +856,9 @@ func (s *Store) DBViewGetItem(key string) ([]byte, error) {
+ }
+ 
+ func (s *Store) DBBatchPutItem(key string, value []byte) error {
++	if strings.HasPrefix(key, FormatDBKey(KeyTypeStats, endpointConfig, endpointGroup)+"/") {
++		defer s.endpointRanks.clear()
++	}
+ 	if db == nil {
+ 		return errors.New("DB Cache file load failed")
+ 	}
+@@ -951,6 +963,13 @@ func (s *Store) DBViewPrefixScan(prefix string, maxResults int, strict bool) (ma
+ }
+ 
+ func (s *Store) DBBatchDeletePrefix(prefixes []string, strict bool) error {
++	base := FormatDBKey(KeyTypeStats, endpointConfig, endpointGroup)
++	for _, p := range prefixes {
++		if strings.HasPrefix(p, base) || strings.HasPrefix(base, p) {
++			defer s.endpointRanks.clear()
++			break
++		}
++	}
+ 	if db == nil {
+ 		return errors.New("DB Cache file load failed")
+ 	}
+diff --git a/component/smartexternal/delivery.go b/component/smartexternal/delivery.go
+new file mode 100644
+index 0000000..62b1e67
+--- /dev/null
++++ b/component/smartexternal/delivery.go
+@@ -0,0 +1,110 @@
++package smartexternal
++
++import (
++	"crypto/sha256"
++	"math/bits"
++	"time"
++)
++
++const (
++	deliveryLimit  = 512
++	deliveryBucket = 15 * time.Second
++)
++
++// Delivery includes only real traffic. Destinations is a bounded diversity
++// estimate: repeated bytes from one host cannot create more destinations.
++type Delivery struct {
++	TCP          uint64 `json:"tcp"`
++	UDP          uint64 `json:"udp"`
++	Failures     uint64 `json:"failures"`
++	Bytes        int64  `json:"bytes"`
++	Destinations int    `json:"destinations"`
++}
++
++type deliveryBucketValue struct {
++	At                 int64
++	TCP, UDP, Failures uint64 `json:",omitempty"`
++	Bytes              int64  `json:",omitempty"`
++	Hosts              uint64 `json:",omitempty"`
++}
++
++func (s *Store) RecordDelivery(id, host, network string, successes uint64, down int64, failed bool, now time.Time) {
++	if id == "" || network != "tcp" && network != "udp" || down < 0 || down == 0 && !failed {
++		return
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.history.path == "" || s.policyDisabled || !ValidEndpointID(id) {
++		return
++	}
++	m := s.history.deliveries
++	if m == nil {
++		m = map[string][]deliveryBucketValue{}
++		s.history.deliveries = m
++	}
++	if _, ok := m[id]; !ok && len(m) >= deliveryLimit {
++		var oldest string
++		var t int64
++		for k, list := range m {
++			if oldest == "" || list[len(list)-1].At < t {
++				oldest = k
++				t = list[len(list)-1].At
++			}
++		}
++		delete(m, oldest)
++	}
++	at := now.Truncate(deliveryBucket).Unix()
++	buckets := m[id]
++	for len(buckets) > 0 && buckets[0].At <= now.Add(-Lifetime).Unix() {
++		buckets = buckets[1:]
++	}
++	if len(buckets) == 0 || buckets[len(buckets)-1].At < at {
++		buckets = append(buckets, deliveryBucketValue{At: at})
++	}
++	b := &buckets[len(buckets)-1]
++	if b.At != at {
++		return
++	}
++	if failed {
++		b.Failures++
++	}
++	if down > 0 {
++		if network == "tcp" {
++			b.TCP += successes
++		} else {
++			b.UDP += successes
++		}
++		b.Bytes += down
++		if host != "" {
++			digest := sha256.Sum256([]byte(canonicalDestination(host)))
++			b.Hosts |= 1 << (digest[0] % 64)
++		}
++	}
++	m[id] = buckets
++	s.dirtyLocked()
++}
++
++func (s *Store) Delivery(id string, now time.Time) *Delivery {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.policyDisabled {
++		return nil
++	}
++	var d Delivery
++	var hosts uint64
++	for _, b := range s.history.deliveries[id] {
++		if b.At > now.Unix() || b.At <= now.Add(-Lifetime).Unix() {
++			continue
++		}
++		d.TCP += b.TCP
++		d.UDP += b.UDP
++		d.Failures += b.Failures
++		d.Bytes += b.Bytes
++		hosts |= b.Hosts
++	}
++	if d.Bytes <= 0 && d.Failures == 0 {
++		return nil
++	}
++	d.Destinations = bits.OnesCount64(hosts)
++	return &d
++}
+diff --git a/component/smartexternal/endpoint.go b/component/smartexternal/endpoint.go
+new file mode 100644
+index 0000000..147c2a4
+--- /dev/null
++++ b/component/smartexternal/endpoint.go
+@@ -0,0 +1,87 @@
++package smartexternal
++
++import (
++	"crypto/sha256"
++	"encoding/hex"
++	"strings"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// A verifier is assigned by the local static catalog, never by an API field,
++// a subscription-provided ID, the display name, or the pool.
++func EndpointOf(p C.Proxy) string {
++	if a, ok := p.(interface{ SmartEndpointID() string }); ok {
++		return a.SmartEndpointID()
++	}
++	return ""
++}
++
++func ValidEndpointID(id string) bool {
++	if len(id) != 64 || strings.ToLower(id) != id {
++		return false
++	}
++	_, err := hex.DecodeString(id)
++	return err == nil
++}
++
++func opaqueKey(value string) string {
++	h := sha256.Sum256([]byte("smart.trial.v1\x00" + value))
++	return hex.EncodeToString(h[:])
++}
++
++// EndpointIndex is immutable for the lifetime of a membership generation.
++type EndpointIndex struct {
++	IDs   map[string]string
++	Names map[string][]string
++}
++
++func IndexMembers(proxies []C.Proxy) *EndpointIndex {
++	var index *EndpointIndex
++	for _, p := range proxies {
++		id := EndpointOf(p)
++		if id == "" {
++			continue
++		}
++		if index == nil {
++			index = &EndpointIndex{IDs: map[string]string{}, Names: map[string][]string{}}
++		}
++		name := p.Name()
++		if _, seen := index.IDs[name]; seen {
++			continue
++		}
++		index.IDs[name] = id
++		index.Names[id] = append(index.Names[id], name)
++	}
++	return index
++}
++
++func (v Selection) trialKey(name string) string {
++	if !v.byID {
++		return name
++	}
++	if v.scope.Members == nil {
++		return ""
++	}
++	return v.scope.Members.IDs[name]
++}
++
++// Keep the receipt identifiers ephemeral. Durable trial keys never use them.
++func (v Selection) UDPKey(name, receipt string) string {
++	if !v.byID {
++		return receipt
++	}
++	return v.trialKey(name)
++}
++
++// Unknown payloads may replace a name in legacy advice. A validated endpoint
++// snapshot is joined against current members on every selection, even when the
++// payload is an empty-pool REJECT placeholder.
++func (s *Store) ProviderChanged() {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	// Before negotiation even a pending legacy PUT must be fenced.
++	if !s.snapshot.EndpointMode {
++		s.resetLocked()
++	}
++}
+diff --git a/component/smartexternal/endpoint_history.go b/component/smartexternal/endpoint_history.go
+new file mode 100644
+index 0000000..d2efbc3
+--- /dev/null
++++ b/component/smartexternal/endpoint_history.go
+@@ -0,0 +1,302 @@
++package smartexternal
++
++import (
++	"encoding/json"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"time"
++
++	"github.com/metacubex/mihomo/log"
++)
++
++// The checkpoint carries only bounded learning signals. External rewards are
++// reconstructed by the publisher from verified local traffic, never replayed
++// from a stale snapshot. No addresses, credentials, names or hosts are stored.
++type endpointHistory struct {
++	path       string
++	timer      *time.Timer
++	dirty      bool
++	deliveries map[string][]deliveryBucketValue
++}
++
++type endpointCheckpoint struct {
++	Version    int
++	TCP        []savedTCP
++	UDP        []savedUDP
++	Rotation   []savedRotation
++	Deliveries map[string][]deliveryBucketValue
++}
++
++type savedTCP struct {
++	Service, ID string
++	Shortened   int
++	Samples     []int64 // signed Unix nanoseconds, negative for a race loss
++}
++
++type savedUDP struct {
++	Service, ID string
++	Timeouts    [3]time.Time
++}
++
++type savedRotation struct {
++	Service  string
++	Last     time.Time
++	Requests uint64
++	Tried    map[string]uint64
++	Dial     map[string]savedDial
++}
++
++type savedDial struct {
++	At, Until time.Time
++	Errors    int
++}
++
++const (
++	rotationLimit  = 64
++	triedLimit     = 512
++	maxHistorySize = 8 << 20
++)
++
++func (s *Store) Configure(home string, managed bool) {
++	path := ""
++	if managed {
++		path = filepath.Join(home, "smart-endpoint-history.json")
++	}
++	s.historyIO.Lock()
++	defer s.historyIO.Unlock()
++	s.mu.Lock()
++	if path == s.history.path {
++		s.resetLocked()
++		s.mu.Unlock()
++		return
++	}
++	s.mu.Unlock()
++	s.flushHistory()
++	var cp endpointCheckpoint
++	if path != "" {
++		if err := readHistory(path, &cp); err != nil && !errors.Is(err, os.ErrNotExist) {
++			log.Warnln("[Smart] Cannot restore endpoint history: %v", err)
++			cp = endpointCheckpoint{}
++		}
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.history.timer != nil {
++		s.history.timer.Stop()
++	}
++	s.history = endpointHistory{}
++	s.resetLocked()
++	s.udpHistory = nil
++	s.history.path = path
++	if cp.Version == 1 {
++		s.restoreLocked(cp, time.Now())
++	}
++}
++
++func readHistory(path string, cp *endpointCheckpoint) error {
++	fi, err := os.Lstat(path)
++	if err != nil {
++		return err
++	}
++	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0077 != 0 || fi.Size() > maxHistorySize {
++		return errors.New("invalid Smart checkpoint file")
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return err
++	}
++	if err = json.Unmarshal(data, cp); err != nil {
++		return err
++	}
++	if cp.Version != 1 || len(cp.TCP) > tcpTrialLimit || len(cp.UDP) > udpTrialLimit || len(cp.Rotation) > rotationLimit || len(cp.Deliveries) > deliveryLimit {
++		return errors.New("invalid Smart checkpoint version or limits")
++	}
++	return nil
++}
++
++func recentSample(at, now time.Time, ttl time.Duration) bool {
++	return !at.After(now) && now.Before(at.Add(ttl))
++}
++
++func (s *Store) restoreLocked(cp endpointCheckpoint, now time.Time) {
++	s.tcpHistory = make(map[tcpTrialKey]*tcpTrialHistory)
++	for _, r := range cp.TCP {
++		if !ValidEndpointID(r.Service) || !ValidEndpointID(r.ID) || len(r.Samples) > 16 || r.Shortened < 0 || r.Shortened > 3 {
++			continue
++		}
++		h := &tcpTrialHistory{shortened: r.Shortened}
++		for i, n := range r.Samples {
++			lost := n < 0
++			if lost {
++				n = -n
++			}
++			at := time.Unix(0, n)
++			if !recentSample(at, now, tcpTrialWindow) {
++				continue
++			}
++			h.samples[len(h.samples)-len(r.Samples)+i] = tcpTrialSample{at, lost}
++			h.last = at
++		}
++		if !h.last.IsZero() {
++			s.tcpHistory[tcpTrialKey{r.Service, r.ID}] = h
++		}
++	}
++	s.udpHistory = make(map[udpTrialKey]udpTrialHistory)
++	for _, r := range cp.UDP {
++		if !ValidEndpointID(r.Service) || !ValidEndpointID(r.ID) {
++			continue
++		}
++		for i, t := range r.Timeouts {
++			if !recentSample(t, now, udpTrialWindow) {
++				r.Timeouts[i] = time.Time{}
++			}
++		}
++		if !r.Timeouts[2].IsZero() {
++			s.udpOrder++
++			s.udpHistory[udpTrialKey{r.Service, r.ID}] = udpTrialHistory{s.udpOrder, r.Timeouts}
++		}
++	}
++	s.trials = map[string]*trialState{}
++	for _, r := range cp.Rotation {
++		if !ValidEndpointID(r.Service) || !recentSample(r.Last, now, Lifetime) || len(r.Tried) > triedLimit || len(r.Dial) > trialDialHistoryLimit {
++			continue
++		}
++		state := &trialState{requests: r.Requests, lastUsed: r.Last, tried: map[string]uint64{}, dialResults: map[string]trialDialResult{}}
++		for id, n := range r.Tried {
++			if ValidEndpointID(id) && n <= r.Requests {
++				state.tried[id] = n
++			}
++		}
++		for id, d := range r.Dial {
++			if ValidEndpointID(id) && recentSample(d.At, now, trialDialFailureWindow) && d.Errors >= 0 && d.Errors < 2 && !d.Until.After(d.At.Add(trialDialAvoidance)) {
++				state.dialResults[id] = trialDialResult{at: d.At, avoidUntil: d.Until, request: r.Requests, errors: d.Errors}
++			}
++		}
++		s.trials[r.Service] = state
++	}
++	s.history.deliveries = map[string][]deliveryBucketValue{}
++	for id, rows := range cp.Deliveries {
++		if !ValidEndpointID(id) || len(rows) > int(Lifetime/deliveryBucket) {
++			continue
++		}
++		var last int64
++		for _, b := range rows {
++			if b.At > last && b.Bytes >= 0 && recentSample(time.Unix(b.At, 0), now, Lifetime) {
++				s.history.deliveries[id] = append(s.history.deliveries[id], b)
++				last = b.At
++			}
++		}
++	}
++}
++
++func (s *Store) checkpointLocked(now time.Time) endpointCheckpoint {
++	cp := endpointCheckpoint{Version: 1, Deliveries: map[string][]deliveryBucketValue{}}
++	for k, h := range s.tcpHistory {
++		if !ValidEndpointID(k.service) || !ValidEndpointID(k.node) {
++			continue
++		}
++		r := savedTCP{Service: k.service, ID: k.node, Shortened: h.shortened}
++		for _, sample := range h.samples {
++			if recentSample(sample.at, now, tcpTrialWindow) {
++				n := sample.at.UnixNano()
++				if sample.lost {
++					n = -n
++				}
++				r.Samples = append(r.Samples, n)
++			}
++		}
++		if len(r.Samples) > 0 {
++			cp.TCP = append(cp.TCP, r)
++		}
++	}
++	for k, h := range s.udpHistory {
++		if ValidEndpointID(k.service) && ValidEndpointID(k.endpoint) && recentSample(h.timeouts[2], now, udpTrialWindow) {
++			cp.UDP = append(cp.UDP, savedUDP{k.service, k.endpoint, h.timeouts})
++		}
++	}
++	for service, state := range s.trials {
++		if !ValidEndpointID(service) || !recentSample(state.lastUsed, now, Lifetime) || len(cp.Rotation) >= rotationLimit {
++			continue
++		}
++		r := savedRotation{service, state.lastUsed, state.requests, map[string]uint64{}, map[string]savedDial{}}
++		for id, n := range state.tried {
++			if ValidEndpointID(id) && len(r.Tried) < triedLimit {
++				r.Tried[id] = n
++			}
++		}
++		for id, d := range state.dialResults {
++			if ValidEndpointID(id) && recentSample(d.at, now, trialDialFailureWindow) {
++				r.Dial[id] = savedDial{d.at, d.avoidUntil, d.errors}
++			}
++		}
++		cp.Rotation = append(cp.Rotation, r)
++	}
++	for id, rows := range s.history.deliveries {
++		for _, b := range rows {
++			if recentSample(time.Unix(b.At, 0), now, Lifetime) {
++				cp.Deliveries[id] = append(cp.Deliveries[id], b)
++			}
++		}
++	}
++	return cp
++}
++
++func (s *Store) dirtyLocked() {
++	if s.history.path == "" {
++		return
++	}
++	s.history.dirty = true
++	if s.history.timer == nil {
++		s.history.timer = time.AfterFunc(time.Minute, s.FlushHistory)
++	}
++}
++
++func (s *Store) FlushHistory() {
++	s.historyIO.Lock()
++	defer s.historyIO.Unlock()
++	s.flushHistory()
++}
++
++func (s *Store) flushHistory() {
++	s.mu.Lock()
++	if !s.history.dirty {
++		s.mu.Unlock()
++		return
++	}
++	path := s.history.path
++	cp := s.checkpointLocked(time.Now())
++	if s.history.timer != nil {
++		s.history.timer.Stop()
++		s.history.timer = nil
++	}
++	s.history.dirty = false
++	s.mu.Unlock()
++	if err := saveHistory(path, cp); err != nil {
++		log.Warnln("[Smart] Cannot checkpoint endpoint history: %v", err)
++		s.mu.Lock()
++		s.dirtyLocked()
++		s.mu.Unlock()
++	}
++}
++
++func saveHistory(path string, cp endpointCheckpoint) error {
++	data, err := json.Marshal(cp)
++	if err != nil {
++		return err
++	}
++	if len(data) > maxHistorySize {
++		return fmt.Errorf("Smart checkpoint exceeds %d bytes", maxHistorySize)
++	}
++	f, err := os.CreateTemp(filepath.Dir(path), ".smart-history-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(f.Name())
++	_, err = f.Write(data)
++	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
+diff --git a/component/smartexternal/policy.go b/component/smartexternal/policy.go
+index 8ffc4bc..0455e4a 100644
+--- a/component/smartexternal/policy.go
++++ b/component/smartexternal/policy.go
+@@ -38,6 +38,9 @@ func (s *Store) ReloadPolicy() (Policy, error) {
+ 	s.policyDisabled = !enabled
+ 	if !enabled {
+ 		s.udpHistory = nil
++		s.trials = map[string]*trialState{}
++		s.history.deliveries = nil
++		s.dirtyLocked()
+ 		s.feedbackEpoch++
+ 		s.tcpHistory = nil
+ 		s.proofs = proofHistory{}
+diff --git a/component/smartexternal/proof_reuse.go b/component/smartexternal/proof_reuse.go
+index ce85efa..7d5513d 100644
+--- a/component/smartexternal/proof_reuse.go
++++ b/component/smartexternal/proof_reuse.go
+@@ -67,7 +67,7 @@ func (v Selection) destination(id string) proofDestination {
+ 	return proofDestination{id, v.scope.SourceIP, v.hostKey, v.RequestPurpose}
+ }
+ 
+-func (s *Store) applyReuse(v *Selection, proof *EvaluatedEntry, sameSource, sameHost bool) {
++func (s *Store) applyReuse(v *Selection, proof *EvaluatedEntry, sameSource, sameHost bool, node string) {
+ 	if v.Trial || proof.ProofID == "" || proof.EffectivePoints <= 0 {
+ 		return
+ 	}
+@@ -85,7 +85,7 @@ func (s *Store) applyReuse(v *Selection, proof *EvaluatedEntry, sameSource, same
+ 	if v.beforeRepeat == nil {
+ 		v.beforeRepeat = map[string]EvaluatedEntry{}
+ 	}
+-	node := proof.Chains[0]
++
+ 	if prev, ok := v.beforeRepeat[node]; !ok || betterProof(*proof, prev) {
+ 		v.beforeRepeat[node] = *proof
+ 	}
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+index 93359e2..9a25d51 100644
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -94,6 +94,7 @@ type trialState struct {
+ 	requests           uint64
+ 	tried              map[string]uint64
+ 	lastRewardRevision uint64
++	bonusActive        bool
+ 	confirmations      map[string]uint64
+ 	dialResults        map[string]trialDialResult
+ }
+@@ -121,6 +122,7 @@ func (s *Store) indexRoutes(now time.Time) {
+ }
+ 
+ type Selection struct {
++	byID                 bool
+ 	epoch                uint64
+ 	hostKey              string
+ 	beforeRepeat         map[string]EvaluatedEntry
+@@ -162,8 +164,23 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 		groups = groups[:1]
+ 	}
+ 	v.serviceKey = routeKey("", "", q.Network, "", groups)
++	if s.snapshot.EndpointMode {
++		// A handoff to another Smart group cannot spend another request
++		// or forget prior transport outcomes for the same use.
++		v.serviceKey = opaqueKey(routeKey(q.SourceIP, v.RequestPurpose, q.Network, q.AddressFamily, nil))
++		v.byID = true
++	}
+ 	state := s.trials[v.serviceKey]
+ 	if state == nil {
++		if v.byID && len(s.trials) >= rotationLimit {
++			var oldest string
++			for key, st := range s.trials {
++				if oldest == "" || st.lastUsed.Before(s.trials[oldest].lastUsed) {
++					oldest = key
++				}
++			}
++			delete(s.trials, oldest)
++		}
+ 		state = &trialState{tried: map[string]uint64{}}
+ 		s.trials[v.serviceKey] = state
+ 	}
+@@ -173,6 +190,9 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 		v.Request = state.requests
+ 		v.Trial = state.requests%10 == 0
+ 		if v.Trial {
++			if v.byID {
++				s.dirtyLocked()
++			}
+ 			v.trialScope = state
+ 			if q.Network == "udp" && len(groups) > 0 && groups[0] != "" {
+ 				s.udpOrder++
+@@ -187,24 +207,28 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 		if !now.Before(e.ExpiresAt) {
+ 			continue
+ 		}
+-		proof := s.evaluate(e, now)
+-		if e.EvidenceKind != "" && proof.EffectivePoints > 0 {
+-			source, host, factor := evidenceScope(e, q, v.RequestPurpose)
+-			proof.EffectivePoints *= factor
+-			s.applyReuse(&v, &proof, source, host)
+-		}
+-		node := e.Chains[0]
+-		old, present := v.Entries[node]
+-		// Repeated evidence does not add rewards. Use the best currently valid
+-		// score, preserving its origin for scoped revocation and the receipt ID.
+-		if !present || betterProof(proof, old) {
+-			v.Entries[node] = proof
++		if v.byID {
++			if q.Members == nil {
++				continue
++			}
++			for _, name := range q.Members.Names[e.EndpointID] {
++				v.addProof(s, e, name, now)
++			}
++		} else {
++			v.addProof(s, e, e.Chains[0], now)
+ 		}
+-		v.HasBonus = v.HasBonus || proof.EffectivePoints > 0
+ 	}
+ 	v.CacheScope = q.ConfigurationID + key
+-	// A post-withdrawal request cannot inherit a pre-reward native winner.
+-	if v.HasBonus {
++	// Change cache scope once per reward episode. Refreshing a snapshot
++	// without withdrawing the advantage must not expire a native winner.
++	if v.byID {
++		v.CacheScope = "endpoint:" + key
++		if v.HasBonus && !state.bonusActive {
++			state.lastRewardRevision++
++			v.CacheScopeAdvanced = true
++		}
++		state.bonusActive = v.HasBonus
++	} else if v.HasBonus {
+ 		v.CacheScopeAdvanced = state.lastRewardRevision != s.snapshot.Revision
+ 		state.lastRewardRevision = s.snapshot.Revision
+ 	}
+@@ -212,6 +236,22 @@ func (s *Store) Selection(ctx context.Context, q Scope, now time.Time) Selection
+ 	return v
+ }
+ 
++func (v *Selection) addProof(s *Store, e Entry, node string, now time.Time) {
++	proof := s.evaluate(e, now)
++	if e.EvidenceKind != "" && proof.EffectivePoints > 0 {
++		source, host, factor := evidenceScope(e, v.scope, v.RequestPurpose)
++		proof.EffectivePoints *= factor
++		s.applyReuse(v, &proof, source, host, node)
++	}
++	old, present := v.Entries[node]
++	// Repeated evidence does not add rewards. Use the best currently valid
++	// score, preserving its origin for scoped revocation and the receipt ID.
++	if !present || betterProof(proof, old) {
++		v.Entries[node] = proof
++	}
++	v.HasBonus = v.HasBonus || proof.EffectivePoints > 0
++}
++
+ // Reserve the least recently tried eligible alternative. Unsampled paths get
+ // the first opportunity; the baseline still wins ordinary unscored requests.
+ func (s *Store) Challenger(v Selection, ordered []string, incumbent string, now time.Time) string {
+@@ -249,7 +289,7 @@ func (s *Store) ChallengerWithEndpoints(v Selection, ordered []string, incumbent
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	state := s.trials[v.serviceKey]
+-	if s.policyDisabled || !v.Trial || state == nil || state != v.trialScope || v.Revision != s.snapshot.Revision || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
++	if v.scope.Identity != s.identity || s.policyDisabled || !v.Trial || state == nil || state != v.trialScope || v.Revision != s.snapshot.Revision || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+ 		return TrialChoice{}
+ 	}
+ 	// Compare both orders under one lock. Only the actual reservation can
+@@ -258,14 +298,15 @@ func (s *Store) ChallengerWithEndpoints(v Selection, ordered []string, incumbent
+ 	deferred := 0
+ 	for _, name := range ordered {
+ 		e, sampled := v.Entries[name]
+-		if name == incumbent || now.Before(state.dialResults[name].avoidUntil) || (sampled && e.Eligibility != "eligible") {
++		key := v.trialKey(name)
++		if key == "" || key == v.trialKey(incumbent) || now.Before(state.dialResults[key].avoidUntil) || (sampled && e.Eligibility != "eligible") {
+ 			continue
+ 		}
+-		c := trialCandidate{name: name, last: state.tried[name], sampled: sampled, confirmation: sampled && e.ConfirmationFlow > state.confirmations[name]}
++		c := trialCandidate{name: name, last: state.tried[key], sampled: sampled, confirmation: sampled && e.ConfirmationFlow > state.confirmations[key]}
+ 		if c.precedes(baseline) {
+ 			baseline = c
+ 		}
+-		if v.udpOrder != 0 && s.udpHistory[udpTrialKey{v.serviceKey, endpoints[name]}].delayed(now) {
++		if v.udpOrder != 0 && s.udpHistory[udpTrialKey{v.serviceKey, v.UDPKey(name, endpoints[name])}].delayed(now) {
+ 			deferred++
+ 		} else if c.precedes(available) {
+ 			available = c
+@@ -277,12 +318,23 @@ func (s *Store) ChallengerWithEndpoints(v Selection, ordered []string, incumbent
+ 	}
+ 	chosen := available.name
+ 	if chosen != "" {
+-		state.tried[chosen] = state.requests
++		key := v.trialKey(chosen)
++		if v.byID && len(state.tried) >= triedLimit && state.tried[key] == 0 {
++			var oldest string
++			for id, request := range state.tried {
++				if oldest == "" || request < state.tried[oldest] {
++					oldest = id
++				}
++			}
++			delete(state.tried, oldest)
++			delete(state.confirmations, oldest)
++		}
++		state.tried[key] = state.requests
+ 		if available.confirmation {
+ 			if state.confirmations == nil {
+ 				state.confirmations = map[string]uint64{}
+ 			}
+-			state.confirmations[chosen] = v.Entries[chosen].ConfirmationFlow
++			state.confirmations[key] = v.Entries[chosen].ConfirmationFlow
+ 		}
+ 	}
+ 	return TrialChoice{Name: chosen, BeforeDeprioritization: baseline.name, Deferred: deferred}
+diff --git a/component/smartexternal/store.go b/component/smartexternal/store.go
+index bda3234..60bd706 100644
+--- a/component/smartexternal/store.go
++++ b/component/smartexternal/store.go
+@@ -24,7 +24,9 @@ type Store struct {
+ 	tcpHistory    map[tcpTrialKey]*tcpTrialHistory
+ 	proofs        proofHistory
+ 	feedbackEpoch uint64
+-	// Survives ResetConfiguration only within this process.
++	// Only verified endpoint histories are checkpointed.
++	history        endpointHistory
++	historyIO      sync.Mutex
+ 	udpOrder       uint64
+ 	udpHistory     map[udpTrialKey]udpTrialHistory
+ 	mu             sync.Mutex
+@@ -44,11 +46,19 @@ func (s *Store) Identity() Identity { s.mu.Lock(); defer s.mu.Unlock(); return s
+ func (s *Store) ResetConfiguration() {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
++	s.resetLocked()
++}
++
++func (s *Store) resetLocked() {
++	keep := s.history.path != "" && (s.snapshot.EndpointMode || s.snapshot.Revision == 0)
+ 	s.identity.ConfigurationID = utils.NewUUIDV4().String()
+ 	s.snapshot = Snapshot{}
+-	s.revocations = nil
+ 	s.observed = 0
+ 	s.routes = nil
++	if keep {
++		return
++	}
++	s.revocations = nil
+ 	s.trials = nil
+ 	s.tcpHistory = nil
+ 	s.proofs = proofHistory{}
+@@ -72,10 +82,16 @@ func (s *Store) Replace(in Snapshot, now time.Time) error {
+ 	if in.AsOf.IsZero() || in.AsOf.After(now) {
+ 		return errors.New("external reward calculation time is missing or in the future")
+ 	}
++	if in.EndpointMode && s.history.path == "" {
++		return errors.New("Smart endpoint history not available")
++	}
+ 	ids := map[string]bool{}
+ 	proofs := map[string]bool{}
+ 	scopes := map[string]bool{}
+ 	for _, e := range in.Entries {
++		if in.EndpointMode && !ValidEndpointID(e.EndpointID) || !in.EndpointMode && e.EndpointID != "" {
++			return errors.New("missing or invalid Smart endpoint identity")
++		}
+ 		if e.ProofID != "" {
+ 			if e.EvidenceKind == "" || len(e.ProofID) != 64 || strings.ToLower(e.ProofID) != e.ProofID || proofs[e.ProofID] {
+ 				return errors.New("invalid or duplicate external bandwidth proof ID")
+@@ -106,7 +122,11 @@ func (s *Store) Replace(in Snapshot, now time.Time) error {
+ 				return errors.New("direct or incomplete chains cannot receive Smart proxy rewards")
+ 			}
+ 		}
+-		scope, _ := json.Marshal([]any{e.SourceIP, e.Network, e.AddressFamily, e.Chains, e.Hosts})
++		var exit any = e.Chains
++		if in.EndpointMode {
++			exit = e.EndpointID
++		}
++		scope, _ := json.Marshal([]any{e.SourceIP, e.Network, e.AddressFamily, exit, e.Hosts})
+ 		if ids[e.ID] || scopes[string(scope)] {
+ 			return errors.New("duplicate external reward identity or request scope")
+ 		}
+@@ -135,6 +155,12 @@ func (s *Store) Replace(in Snapshot, now time.Time) error {
+ 	if err = json.Unmarshal(data, &owned); err != nil {
+ 		return err
+ 	}
++	if s.snapshot.Revision > 0 && s.snapshot.EndpointMode != owned.EndpointMode {
++		s.trials = nil
++		s.revocations = nil
++		s.proofs = proofHistory{}
++		s.feedbackEpoch++
++	}
+ 	if owned.Mode != "apply" {
+ 		s.feedbackEpoch++
+ 		s.tcpHistory = nil
+@@ -178,6 +204,7 @@ func (s *Store) Status(now time.Time) Status {
+ 	out.SupportsRequestPolicy = true
+ 	out.SupportsEvidenceScope = true
+ 	out.SupportsProofID = true
++	out.SupportsEndpointID = s.history.path != ""
+ 	if p := s.snapshot.RequestPolicy; p != nil {
+ 		out.RequestPolicyVersion = p.Version
+ 	}
+@@ -209,9 +236,12 @@ func (s *Store) Revoke(identity Identity, r Revocation) {
+ 	if identity != s.identity {
+ 		return
+ 	}
++	if !s.snapshot.EndpointMode && s.snapshot.Revision > 0 {
++		r.EndpointID = ""
++	}
+ 	s.prune(r.At)
+ 	for i, old := range s.revocations {
+-		if old.FlowID == r.FlowID && old.SourceIP == r.SourceIP && old.Destination == r.Destination && old.Group == r.Group && old.Node == r.Node && old.Network == r.Network && old.AddressFamily == r.AddressFamily {
++		if old.EndpointID == r.EndpointID && old.FlowID == r.FlowID && old.SourceIP == r.SourceIP && old.Destination == r.Destination && old.Group == r.Group && old.Node == r.Node && old.Network == r.Network && old.AddressFamily == r.AddressFamily {
+ 			if !r.At.Before(old.At) {
+ 				s.revocations[i] = r
+ 				emitRevocation(s.identity, r, "external_reward_revoked", r.At)
+@@ -237,6 +267,8 @@ func (s *Store) Release(identity Identity, flowID string, now time.Time) {
+ }
+ 
+ type Scope struct {
++	Members    *EndpointIndex
++	EndpointID string
+ 	Identity
+ 	SourceIP, Host, Network, AddressFamily string
+ 	Chains                                 []string
+@@ -271,7 +303,7 @@ func (s *Store) Observe(scope Scope, now time.Time) *Decision {
+ 		return nil
+ 	}
+ 	for _, e := range s.snapshot.Entries {
+-		if e.SourceIP != scope.SourceIP || e.Network != scope.Network || e.AddressFamily != scope.AddressFamily || !slices.Equal(e.Chains, scope.Chains) || !slices.Contains(e.Hosts, scope.Host) {
++		if e.SourceIP != scope.SourceIP || e.Network != scope.Network || e.AddressFamily != scope.AddressFamily || (e.EndpointID == "" && !slices.Equal(e.Chains, scope.Chains) || e.EndpointID != "" && e.EndpointID != scope.EndpointID) || !slices.Contains(e.Hosts, scope.Host) {
+ 			continue
+ 		}
+ 		v := s.evaluate(e, now)
+diff --git a/component/smartexternal/tcp_trial.go b/component/smartexternal/tcp_trial.go
+index 8280022..18c4120 100644
+--- a/component/smartexternal/tcp_trial.go
++++ b/component/smartexternal/tcp_trial.go
+@@ -21,14 +21,14 @@ type tcpTrialHistory struct {
+ }
+ 
+ func (s *Store) validTCPTrial(v Selection, node string, now time.Time) bool {
+-	return v.Trial && v.trialScope != nil && node != "" && v.scope.Network == "tcp" &&
++	return v.Trial && v.trialScope != nil && v.trialKey(node) != "" && v.scope.Network == "tcp" &&
+ 		len(v.scope.Chains) > 0 && v.scope.Chains[0] != "" && v.scope.Identity == s.identity &&
+ 		v.epoch == s.feedbackEpoch && !s.policyDisabled && s.snapshot.Mode == "apply" &&
+ 		s.trials[v.serviceKey] == v.trialScope && now.Before(s.snapshot.AsOf.Add(Lifetime))
+ }
+ 
+-// Keep the same configuration and Smart group. Display names must not carry
+-// trial timing across reloads. Only two-second schedules supply baseline data.
++// Keep the Smart group and verified exit. Legacy names stay configuration-bound.
++// Only two-second schedules supply baseline data.
+ func (s *Store) PlanTCPTrial(v Selection, node string, now time.Time) *TCPTrialWait {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -36,7 +36,7 @@ func (s *Store) PlanTCPTrial(v Selection, node string, now time.Time) *TCPTrialW
+ 		return nil
+ 	}
+ 	p := &TCPTrialWait{CapMS: tcpTrialFullMS}
+-	h := s.tcpHistory[tcpTrialKey{v.serviceKey, node}]
++	h := s.tcpHistory[tcpTrialKey{v.serviceKey, v.trialKey(node)}]
+ 	if h == nil {
+ 		return p
+ 	}
+@@ -93,7 +93,10 @@ func (s *Store) RecordTCPTrial(v Selection, node string, p *TCPTrialWait, reason
+ 	if !s.validTCPTrial(v, node, now) {
+ 		return
+ 	}
+-	k := tcpTrialKey{v.serviceKey, node}
++	if v.byID {
++		s.dirtyLocked()
++	}
++	k := tcpTrialKey{v.serviceKey, v.trialKey(node)}
+ 	h := s.tcpHistory[k]
+ 	if p.CapMS != tcpTrialFullMS {
+ 		if h != nil && h.shortened < 3 {
+diff --git a/component/smartexternal/trial_dial.go b/component/smartexternal/trial_dial.go
+index 2faa61c..7e0a570 100644
+--- a/component/smartexternal/trial_dial.go
++++ b/component/smartexternal/trial_dial.go
+@@ -21,7 +21,8 @@ func (s *Store) RecordTrialDial(v Selection, node string, connected bool, now ti
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	state := v.trialScope
+-	if s.policyDisabled || state == nil || s.trials[v.serviceKey] != state || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
++	node = v.trialKey(node)
++	if node == "" || v.scope.Identity != s.identity || v.epoch != s.feedbackEpoch || s.policyDisabled || state == nil || s.trials[v.serviceKey] != state || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+ 		return
+ 	}
+ 	if state.dialResults == nil {
+diff --git a/component/smartexternal/udp_trial.go b/component/smartexternal/udp_trial.go
+index 47201b5..8ef80e7 100644
+--- a/component/smartexternal/udp_trial.go
++++ b/component/smartexternal/udp_trial.go
+@@ -23,9 +23,12 @@ func (h udpTrialHistory) delayed(now time.Time) bool {
+ func (s *Store) RecordUDPTrial(v Selection, preferred, winner, reason string, now time.Time) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+-	if v.udpOrder == 0 || v.trialScope == nil || s.policyDisabled || s.trials[v.serviceKey] != v.trialScope || s.snapshot.Mode != "apply" || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
++	if v.scope.Identity != s.identity || v.epoch != s.feedbackEpoch || v.udpOrder == 0 || v.trialScope == nil || s.policyDisabled || s.trials[v.serviceKey] != v.trialScope || s.snapshot.Mode != "apply" || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+ 		return
+ 	}
++	if v.byID {
++		s.dirtyLocked()
++	}
+ 	if preferred != winner && (reason == "preferred_attempt_timeout" || reason == "preferred_error") {
+ 		s.updateUDPTrial(udpTrialKey{v.serviceKey, preferred}, v.udpOrder, reason == "preferred_attempt_timeout", now)
+ 	}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+index b184436..240a26a 100644
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -21,6 +21,7 @@ type Identity struct {
+ }
+ 
+ type Entry struct {
++	EndpointID       string    `json:"endpoint_id,omitempty"`
+ 	ProofID          string    `json:"bandwidth_proof_id,omitempty"`
+ 	EvidenceKind     string    `json:"evidence_kind,omitempty"`
+ 	ConfirmationFlow uint64    `json:"confirmation_flow,omitempty"`
+@@ -43,6 +44,7 @@ type Entry struct {
+ }
+ 
+ type Revocation struct {
++	EndpointID    string    `json:"endpoint_id,omitempty"`
+ 	SourceIP      string    `json:"source_ip"`
+ 	AddressFamily string    `json:"address_family"`
+ 	Destination   string    `json:"destination"`
+@@ -56,6 +58,7 @@ type Revocation struct {
+ }
+ 
+ type Snapshot struct {
++	EndpointMode  bool           `json:"endpoint_mode,omitempty"`
+ 	RequestPolicy *RequestPolicy `json:"request_policy,omitempty"`
+ 	SchemaVersion int            `json:"schema_version"`
+ 	Model         string         `json:"model"`
+@@ -75,6 +78,7 @@ type EvaluatedEntry struct {
+ }
+ 
+ type Status struct {
++	SupportsEndpointID    bool   `json:"supports_endpoint_id,omitempty"`
+ 	SupportsProofID       bool   `json:"supports_bandwidth_proof_id,omitempty"`
+ 	SupportsEvidenceScope bool   `json:"supports_evidence_scope,omitempty"`
+ 	SupportsRequestPolicy bool   `json:"supports_request_policy,omitempty"`
+@@ -104,7 +108,11 @@ func Effective(e Entry, asOf, now time.Time) float64 {
+ // Invalidated matches only an exact known request scope. Earlier proof cannot
+ // regain its bonus merely because a hold elapsed or a late reply arrived.
+ func Invalidated(e Entry, r Revocation, now time.Time) bool {
+-	return e.SourceIP == r.SourceIP && e.Network == r.Network && e.AddressFamily == r.AddressFamily && slices.Contains(e.Hosts, r.Destination) && slices.Contains(e.Chains, r.Node) && slices.Contains(e.Chains, r.Group) && (e.EvidenceStart.Before(r.At) || now.Before(r.Until))
++	sameExit := slices.Contains(e.Chains, r.Node) && slices.Contains(e.Chains, r.Group)
++	if e.EndpointID != "" || r.EndpointID != "" {
++		sameExit = e.EndpointID == r.EndpointID
++	}
++	return sameExit && e.SourceIP == r.SourceIP && e.Network == r.Network && e.AddressFamily == r.AddressFamily && slices.Contains(e.Hosts, r.Destination) && (e.EvidenceStart.Before(r.At) || now.Before(r.Until))
+ }
+ 
+ // PreferredEvidence describes the original preference, even if another
+diff --git a/config/config.go b/config/config.go
+index 2c1472c..72d3734 100644
+--- a/config/config.go
++++ b/config/config.go
+@@ -921,9 +921,20 @@ func parseProxies(cfg *RawConfig) (proxies map[string]C.Proxy, providersMap map[
+ 	proxies["PASS-RULE"] = adapter.NewProxy(outbound.NewPassRule())
+ 	proxyList = append(proxyList, "DIRECT", "REJECT")
+ 
++	// Only managed Smart configurations need a persistent local key.
++	var endpoints *adapter.EndpointCatalog
++	for _, g := range groupsConfig {
++		if g["type"] == "smart" {
++			endpoints, err = adapter.NewEndpointCatalog(C.Path.HomeDir(), proxiesConfig)
++			if err != nil {
++				return nil, nil, err
++			}
++			break
++		}
++	}
+ 	// parse proxy
+ 	for idx, mapping := range proxiesConfig {
+-		proxy, err := adapter.ParseProxy(mapping, adapter.WithTunnelForAPI(T.Tunnel))
++		proxy, err := adapter.ParseProxy(mapping, adapter.WithTunnelForAPI(T.Tunnel), adapter.WithEndpointCatalog(endpoints))
+ 		if err != nil {
+ 			return nil, nil, fmt.Errorf("proxy %d: %w", idx, err)
+ 		}
+@@ -960,7 +971,7 @@ func parseProxies(cfg *RawConfig) (proxies map[string]C.Proxy, providersMap map[
+ 			return nil, nil, fmt.Errorf("can not defined a provider called `%s`", provider.ReservedName)
+ 		}
+ 
+-		pd, err := provider.ParseProxyProvider(name, mapping, T.Tunnel)
++		pd, err := provider.ParseProxyProvider(name, mapping, T.Tunnel, endpoints)
+ 		if err != nil {
+ 			return nil, nil, fmt.Errorf("parse proxy provider %s error: %w", name, err)
+ 		}
+diff --git a/constant/metadata.go b/constant/metadata.go
+index a8e325c..d68ba1f 100644
+--- a/constant/metadata.go
++++ b/constant/metadata.go
+@@ -188,6 +188,8 @@ func (t Type) MarshalJSON() ([]byte, error) {
+ 
+ // Metadata is used to store connection address
+ type Metadata struct {
++	ObservationEndpointID      string     `json:"-"`
++	ObservationEndpointName    string     `json:"-"`
+ 	ObservationHost            string     `json:"-"`
+ 	RelativeCacheScope         string     `json:"-"`
+ 	ObservationConfigurationID string     `json:"-"`
+diff --git a/hub/executor/executor.go b/hub/executor/executor.go
+index 86e0f32..d17fb08 100644
+--- a/hub/executor/executor.go
++++ b/hub/executor/executor.go
+@@ -89,7 +89,14 @@ func ApplyConfig(cfg *config.Config, force bool) {
+ 	log.SetLevel(cfg.General.LogLevel)
+ 
+ 	tunnel.OnSuspend()
+-	smartexternal.Default.ResetConfiguration()
++	managed := false
++	for _, p := range cfg.Proxies {
++		if smartexternal.EndpointOf(p) != "" {
++			managed = true
++			break
++		}
++	}
++	smartexternal.Default.Configure(C.Path.HomeDir(), managed)
+ 	if _, err := smartexternal.Default.ReloadPolicy(); err != nil {
+ 		log.Errorln("Cannot load external reward policy: %v", err)
+ 	}
+@@ -564,5 +571,6 @@ func Shutdown() {
+ 
+ 	closeSmart()
+ 
++	smartexternal.Default.FlushHistory()
+ 	log.Warnln("Mihomo shutting down")
+ }
+diff --git a/hub/route/groups.go b/hub/route/groups.go
+index c397501..7c642f2 100644
+--- a/hub/route/groups.go
++++ b/hub/route/groups.go
+@@ -124,7 +124,7 @@ func getGroupWeights(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 
+-	wrapper, err := smartStore.GetNodeWeightRankingCache(groupName, configName)
++	wrapper, err := smartStore.CurrentRanking(groupName, configName, smartGroup.GetProxies(false))
+ 	if err != nil {
+ 		log.Warnln("[Smart] Failed to get weight ranking: %s", err.Error())
+ 		render.Status(r, http.StatusInternalServerError)
+@@ -164,9 +164,9 @@ func getAllGroupWeights(w http.ResponseWriter, r *http.Request) {
+ 	errorsMap := make(map[string]string)
+ 
+ 	var (
+-		mu    sync.Mutex
+-		wg    sync.WaitGroup
+-		sem   = make(chan struct{}, 5)
++		mu  sync.Mutex
++		wg  sync.WaitGroup
++		sem = make(chan struct{}, 5)
+ 	)
+ 
+ 	for _, p := range tunnel.Proxies() {
+@@ -180,11 +180,11 @@ func getAllGroupWeights(w http.ResponseWriter, r *http.Request) {
+ 
+ 		wg.Add(1)
+ 		sem <- struct{}{}
+-		go func(groupName, configName string) {
++		go func(groupName, configName string, sg *outboundgroup.Smart) {
+ 			defer wg.Done()
+ 			defer func() { <-sem }()
+ 
+-			wrapper, err := smartStore.GetNodeWeightRankingCache(groupName, configName)
++			wrapper, err := smartStore.CurrentRanking(groupName, configName, sg.GetProxies(false))
+ 			mu.Lock()
+ 			defer mu.Unlock()
+ 			if err != nil {
+@@ -193,7 +193,7 @@ func getAllGroupWeights(w http.ResponseWriter, r *http.Request) {
+ 				return
+ 			}
+ 			result[groupName] = wrapper.Result
+-		}(groupName, configName)
++		}(groupName, configName, sg)
+ 	}
+ 
+ 	wg.Wait()
+@@ -210,4 +210,4 @@ func getAllGroupWeights(w http.ResponseWriter, r *http.Request) {
+ 		"weights": result,
+ 		"errors":  errorsMap,
+ 	})
+-}
+\ No newline at end of file
++}
+diff --git a/tunnel/statistic/traffic_observation.go b/tunnel/statistic/traffic_observation.go
+index 2190816..f2b714b 100644
+--- a/tunnel/statistic/traffic_observation.go
++++ b/tunnel/statistic/traffic_observation.go
+@@ -29,6 +29,8 @@ type trafficObservationWindow struct {
+ }
+ 
+ type trafficObservationPart struct {
++	EndpointID      string `json:"endpoint_id,omitempty"`
++	delivered       uint64
+ 	ConfigurationID string                     `json:"configuration_id,omitempty"`
+ 	RuntimeID       string                     `json:"runtime_id"`
+ 	BatchSequence   uint64                     `json:"batch_sequence"`
+@@ -99,6 +101,9 @@ func (o *trafficObservation) join(info *TrackerInfo) {
+ 	}
+ 	e.Traffic.Chains = append([]string(nil), info.Chain...)
+ 	e.Traffic.ConfigurationID = m.ObservationConfigurationID
++	if len(info.Chain) > 0 && info.Chain[0] == m.ObservationEndpointName {
++		e.Traffic.EndpointID = m.ObservationEndpointID
++	}
+ 	if m.DstIP.IsValid() {
+ 		if m.DstIP.Unmap().Is4() {
+ 			e.AddressFamily = "ipv4"
+@@ -106,7 +111,7 @@ func (o *trafficObservation) join(info *TrackerInfo) {
+ 			e.AddressFamily = "ipv6"
+ 		}
+ 	}
+-	identity, _ := json.Marshal([]any{e.SourceIP, e.Destination, e.Network, e.AddressFamily, e.Traffic.ConfigurationID, e.Traffic.Chains})
++	identity, _ := json.Marshal([]any{e.SourceIP, e.Destination, e.Network, e.AddressFamily, e.Traffic.ConfigurationID, e.Traffic.EndpointID, e.Traffic.Chains})
+ 	key := string(identity)
+ 	if o.cells[key] == nil {
+ 		o.cells[key] = &trafficObservationCell{event: e}
+@@ -123,6 +128,9 @@ func (o *trafficObservation) capture(f *trafficObservationFlow) {
+ 	}
+ 	up, down := f.info.UploadTotal.Load(), f.info.DownloadTotal.Load()
+ 	if down > f.download {
++		if f.download == 0 {
++			o.cells[f.key].event.Traffic.delivered++
++		}
+ 		if c.firstFlow == 0 || f.ordinal < c.firstFlow {
+ 			c.firstFlow = f.ordinal
+ 		}
+@@ -189,6 +197,7 @@ func (o *trafficObservation) sample(now time.Time) []trafficObservationEvent {
+ 		if next[f.key] == nil {
+ 			e := o.cells[f.key].event
+ 			e.Traffic.Windows = nil
++			e.Traffic.delivered = 0
+ 			next[f.key] = &trafficObservationCell{event: e}
+ 		}
+ 	}
+@@ -225,13 +234,20 @@ func (m *Manager) observeTrafficSample(now time.Time) {
+ 	// No logging or disk I/O while a relay is joining or leaving the sampler.
+ 	for _, e := range events {
+ 		o.sink(e)
++		if e.Traffic.EndpointID != "" {
++			var down int64
++			for _, w := range e.Traffic.Windows {
++				down += w.Download
++			}
++			smartexternal.Default.RecordDelivery(e.Traffic.EndpointID, e.Destination, e.Network, e.Traffic.delivered, down, false, now)
++		}
+ 		// The full registered chain is now known. Observe only; no routing
+ 		// candidate, winner cache or learned weight is changed.
+ 		identity := smartexternal.Default.Identity()
+ 		if e.Traffic.ConfigurationID != identity.ConfigurationID {
+ 			continue
+ 		}
+-		decision := smartexternal.Default.Observe(smartexternal.Scope{Identity: identity, SourceIP: e.SourceIP, Host: e.Destination, Network: e.Network, AddressFamily: e.AddressFamily, Chains: e.Traffic.Chains}, now)
++		decision := smartexternal.Default.Observe(smartexternal.Scope{Identity: identity, EndpointID: e.Traffic.EndpointID, SourceIP: e.SourceIP, Host: e.Destination, Network: e.Network, AddressFamily: e.AddressFamily, Chains: e.Traffic.Chains}, now)
+ 		if decision != nil {
+ 			if data, err := json.Marshal(decision); err == nil {
+ 				log.Debugln("[SmartExternalReward] %s", data)

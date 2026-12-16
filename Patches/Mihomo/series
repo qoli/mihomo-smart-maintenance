@@ -40,3 +40,4 @@
 0045-fallback-to-smart-group-after-primary-election.patch
 0046-discount-reused-bandwidth-proofs.patch
 0047-adapt-tcp-trial-wait.patch
+0048-key-smart-history-by-endpoint.patch
