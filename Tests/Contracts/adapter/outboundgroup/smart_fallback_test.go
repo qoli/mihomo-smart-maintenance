@@ -16,6 +16,7 @@ import (
 	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/log"
 )
 
 type fallbackProbe struct {
@@ -343,6 +344,8 @@ func TestSmartFallbackCanceledWhileDialing(t *testing.T) {
 }
 
 func TestSmartFallbackFollower(t *testing.T) {
+	events := log.Subscribe()
+	defer log.UnSubscribe(events)
 	a := &fallbackProbe{Proxy: contractEchoProxy(t, "failed")}
 	b := &fallbackProbe{Proxy: contractEchoProxy(t, "reserve")}
 	main, _ := fallbackPair(t, []C.Proxy{a}, []C.Proxy{a, b})
@@ -364,6 +367,10 @@ func TestSmartFallbackFollower(t *testing.T) {
 	defer conn.Close()
 	if a.calls.Load() != 0 || b.calls.Load() != 1 {
 		t.Fatal("follower retried the leader's failed exit")
+	}
+	first, second := readFallbackPair(t, events, main.Name())
+	if first.Selection != "follower" || first.Launches != 0 || first.Shared != 1 || first.Distinct != 1 || second.Outcome != "connected" {
+		t.Fatalf("shared election counted as a local dial: %+v %+v", first, second)
 	}
 }
 

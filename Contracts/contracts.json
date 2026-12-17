@@ -12,7 +12,7 @@
     "source_status": "adopted"
   },
   "SC-02": {
-    "behavior": "成功選舉、快取身分、協定及地址家族隔離；明示 Smart 主池與備援組之間的選舉隔離 0048 受管理的靜態連線與可解析代理鏈按本機 HMAC、目標和協定保存原生資料，群組優先權僅在取用時生效。主池、備援及別名共享相符評分。實際成員、健康和目前策略仍決定是否可用。",
+    "behavior": "成功選舉、快取身分、協定及地址家族隔離；明示 Smart 主池與備援組之間的選舉隔離 0048 受管理的靜態連線與可解析代理鏈按本機 HMAC、目標和協定保存原生資料，群組優先權僅在取用時生效。主池、備援及別名共享相符評分。實際成員、健康和目前策略仍決定是否可用。 0050 只在已用單一快取出口且 UDP 交付前逾時、確認轉備援時，移除原發布供下次重選。保留固定出口、取消、重試成功和新發布。",
     "watch_paths": [
       "adapter/outboundgroup",
       "component/smart",
@@ -25,27 +25,31 @@
       "adapter/provider/parser.go",
       "adapter/provider/provider.go",
       "adapter/smart_endpoint.go",
-      "hub/route/groups.go"
+      "hub/route/groups.go",
+      "component/smartexternal/selection.go"
     ],
-    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。 同批試探可按同 URL 成功歷史分組；前組業務撥號懸掛時後組可獨立交付。 0029 將 Twitch 影片 TCP 與 YouTube winner／冷卻範圍分開；使用者接受晚到影片劣化取消較新 winner 的快取成本，既有白名單外連線必須保留。 0045 只在啟用 fallback-group 和 fallback-on 時以嚴格健康條件選主池，分別支援無候選及一輪 TCP 建連／UDP association 失敗。dial-failed 保留一半剩餘期限給備援，依已驗證識別或舊版名稱排除本次已啟動的出口。既有串流與 UDP 交付後的無回應不切換。真實訂閱、路由器與產品池更新待驗收。 0048 無法解析的動態代理鏈不分配可繼承識別。無法可靠對照的舊名稱紀錄不匯入。更換本機密鑰會使舊識別失效。原生儲存沿用容量清理。單一目標查詢不隨機抽樣，排行快取最多 128 個目標、合計 4096 筆，寫入或刪除會使舊排行失效。",
+    "known_limit": "一般 winner 沿用直接上游的 prefer-asn、服務規則／ASN／站點主 key 並分 TCP／UDP，不另設 ASN 別名；影片另保留專用 wildcard 與協定 scope。等待鍵再分地址家族，交付前冷卻、原 context 重選及晚到 cache 身分保留；正式 router 待驗收。 TCP 建連 deadline 後只條件失效本次 cached winner，使後續請求重選；明確取消、未開始的過期請求與 request policy 保留，晚到失敗不刪新結果。 TCP 洪峰期間已失敗的競選優先探索同目標的其他合資格出口。名稱與靜態優先資訊按 provider 成員快照重用，健康與恢復仍由當下狀態決定。 自動 TCP 單一候選逾時後可按群組重測一批健康記錄為失敗的替代成員，後續競選依已更新的健康與原有資格選路。 候選設計在首批交錯分段使用同 URL 的歷史成功，普通游標保留被略過的成員。 0027 候選用普通游標的副本試探下一批，同一目的的業務撥號成功才發布 winner。普通批仍在原單一候選逾時觸發。 同批試探可按同 URL 成功歷史分組；前組業務撥號懸掛時後組可獨立交付。 0029 將 Twitch 影片 TCP 與 YouTube winner／冷卻範圍分開；使用者接受晚到影片劣化取消較新 winner 的快取成本，既有白名單外連線必須保留。 0045 只在啟用 fallback-group 和 fallback-on 時以嚴格健康條件選主池，分別支援無候選及一輪 TCP 建連／UDP association 失敗。dial-failed 保留一半剩餘期限給備援，依已驗證識別或舊版名稱排除本次已啟動的出口。既有串流與 UDP 交付後的無回應不切換。真實訂閱、路由器與產品池更新待驗收。 0048 無法解析的動態代理鏈不分配可繼承識別。無法可靠對照的舊名稱紀錄不匯入。更換本機密鑰會使舊識別失效。原生儲存沿用容量清理。單一目標查詢不隨機抽樣，排行快取最多 128 個目標、合計 4096 筆，寫入或刪除會使舊排行失效。 0049 只觀察現行選舉。共用失敗可帶入排除而本請求沒有發起撥號。主備排除、重試與快取決策不變。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
-    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t35",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t37",
     "source_status": "adopted",
-    "evidence_directory": ".runtime/endpoints-a04"
+    "evidence_directory": ".runtime/fallback-20261216-c01"
   },
   "SC-03": {
-    "behavior": "區分真實傳輸失敗、取消、期限與端點政策",
+    "behavior": "區分真實傳輸失敗、取消、期限與端點政策。 0050 主池交付前逾時的快取處置與評分、傳輸失敗記帳分開。主備預算、當次重試及冷卻不變。",
     "watch_paths": [
       "adapter/outboundgroup",
       "component/smart",
       "common/callback",
-      "adapter/outbound/http.go"
+      "adapter/outbound/http.go",
+      "component/smartexternal/selection.go"
     ],
-    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。 TCP winner 快取失效與節點失敗記帳分開：caller／核心／adapter 建連逾時可失效對應 winner，仍不計節點失敗。 HTTP CONNECT 5xx 群組觸發可先核實本次出口的健康 URL，失敗、混合或其他傳輸錯誤沿用全 provider 檢查。 單一候選建連逾時可觸發其他成員的健康 URL 重測，同時逾時共用一批；手動選定、明確取消及已有合資格健康替代成員均不觸發此重測。 同 URL 試探失敗、取消或只有健康回應時不寫入健康歷史。僅在全批明確拒絕且業務仍等待時試探。 混合歷史的試探中，後組於前組耗盡或 50 毫秒先行時間到期時開始。試探預算不足 100 毫秒時全批同時開始。",
+    "known_limit": "取消、期限及交付前冷卻不計節點撥號失敗；host 根路徑 403／405 可達。DoH 未採用握手的查詢取消不寫入失敗或成功統計。 TCP winner 快取失效與節點失敗記帳分開：caller／核心／adapter 建連逾時可失效對應 winner，仍不計節點失敗。 HTTP CONNECT 5xx 群組觸發可先核實本次出口的健康 URL，失敗、混合或其他傳輸錯誤沿用全 provider 檢查。 單一候選建連逾時可觸發其他成員的健康 URL 重測，同時逾時共用一批；手動選定、明確取消及已有合資格健康替代成員均不觸發此重測。 同 URL 試探失敗、取消或只有健康回應時不寫入健康歷史。僅在全批明確拒絕且業務仍等待時試探。 混合歷史的試探中，後組於前組耗盡或 50 毫秒先行時間到期時開始。試探預算不足 100 毫秒時全批同時開始。 0049 回退只記錄階段最終的有限錯誤分類，並行多錯誤及未能辨識的錯誤不逐項還原。階段期限和代理失敗仍分開處理。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
-    "source_status": "adopted"
+    "source_status": "adopted",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t37",
+    "evidence_directory": ".runtime/fallback-20261216-c01"
   },
   "SC-04": {
     "behavior": "一般 TLS 保留、白名單下載劣化重連與 UDP 專屬否決",
@@ -62,14 +66,16 @@
     "source_status": "adopted"
   },
   "SC-05": {
-    "behavior": "建連、首次寫讀、關閉與冷卻具有可關聯診斷；UDP 提供版本化原始時間與 flow_id 的生命週期觀測。 TCP／UDP 跨端口下載提供窗口低速與關閉時吞吐摘要。 共用約一秒窗口提供可跨連線合計的來源／host／協定／代理鏈差量。",
+    "behavior": "建連、首次寫讀、關閉與冷卻具有可關聯診斷；UDP 提供版本化原始時間與 flow_id 的生命週期觀測。 TCP／UDP 跨端口下載提供窗口低速與關閉時吞吐摘要。 共用約一秒窗口提供可跨連線合計的來源／host／協定／代理鏈差量。 0049 將主池回退、備援結果與已交付的 TCP trace 或 UDP flow 關聯。",
     "watch_paths": [
       "adapter/outboundgroup",
       "tunnel/statistic",
       "common/callback",
-      "common/net"
+      "common/net",
+      "component/smartexternal/selection.go",
+      "component/smart/cache.go"
     ],
-    "known_limit": "first-write 仍只在 NeedHandshake 時觀測；缺少時保持 unobserved。實際 callbacks、trace／tracker 關聯及原生 TCP relay 已有斷言，未窮盡所有傳輸協定解包路徑。 0029 的相對下降訊號含基準／觀測 bytes-per-second；downloadDegradations 按 target 與 network 提供證據，videoDegradations 保留舊 YouTube view。 UDP schema 1 的 association_opened／first_write／first_reply／no_reply／association_closed 由 debug controller stream 提供；首次回包只證明收到 UDP 資料，no_reply 只表示原觀測門檻當下尚未回包。log stream 無序號可能丟事件，不保證全量分母；未取得的出口連線指紋由消費端保留未知。 0031 只補觀測；低速資格沿用既有門檻與相對算法，無下行重置。關閉摘要含停頓，不能測出應用需求或可用容量；尚未關閉的正常流沒有逐秒摘要。觀測範圍不擴大既有處置資格。 有傳輸活動時另輸出 30 秒差量窗口，平坦速率也可觀測；quiet 時長為採樣窗口分類，不代表 socket 真正忙碌時間。 0032 另由 statistic manager 共用約一秒時鐘輸出外部 tracker（含 DIRECT）的差量，以 30 秒 batch 封裝；關閉於 tick 前的 flow 保留最後差量，INNER 與 pushToManager=false 不計。runtime/batch/part 可辨識局部漏輸出，不能證明全局無丟包；程序退出前尚未輸出的 batch 仍可能遺失。來源 IP 是路由器所見來源，不是永久裝置身分；核心不分類應用、不計算權重。",
+    "known_limit": "first-write 仍只在 NeedHandshake 時觀測；缺少時保持 unobserved。實際 callbacks、trace／tracker 關聯及原生 TCP relay 已有斷言，未窮盡所有傳輸協定解包路徑。 0029 的相對下降訊號含基準／觀測 bytes-per-second；downloadDegradations 按 target 與 network 提供證據，videoDegradations 保留舊 YouTube view。 UDP schema 1 的 association_opened／first_write／first_reply／no_reply／association_closed 由 debug controller stream 提供；首次回包只證明收到 UDP 資料，no_reply 只表示原觀測門檻當下尚未回包。log stream 無序號可能丟事件，不保證全量分母；未取得的出口連線指紋由消費端保留未知。 0031 只補觀測；低速資格沿用既有門檻與相對算法，無下行重置。關閉摘要含停頓，不能測出應用需求或可用容量；尚未關閉的正常流沒有逐秒摘要。觀測範圍不擴大既有處置資格。 有傳輸活動時另輸出 30 秒差量窗口，平坦速率也可觀測；quiet 時長為採樣窗口分類，不代表 socket 真正忙碌時間。 0032 另由 statistic manager 共用約一秒時鐘輸出外部 tracker（含 DIRECT）的差量，以 30 秒 batch 封裝；關閉於 tick 前的 flow 保留最後差量，INNER 與 pushToManager=false 不計。runtime/batch/part 可辨識局部漏輸出，不能證明全局無丟包；程序退出前尚未輸出的 batch 仍可能遺失。來源 IP 是路由器所見來源，不是永久裝置身分；核心不分類應用、不計算權重。 0049 回退使用 [SmartFallback] schema 1，請求隨機 ID 與序號關聯兩階段。候選數是最後一輪送往選舉的數量，並非全體健康數。啟動數跨輪累計。舊回退無關聯 ID，交付後首讀或首回包可能漏報。 cache_ref 只對應本程序的一次 winner 發布。沿用和觸碰保留識別，重新選出同一出口也換識別。",
     "reference": "https://github.com/qoli/mihomo-Alpha/tree/f8ce6e99286387496fc58f5b792f2cc9e2fc20d6/docs/fork-intent",
     "candidate_disposition": "adapted",
     "upstream_reuse": [
@@ -77,7 +83,9 @@
       "common/callback/callback.go",
       "component/smart/tcpstats"
     ],
-    "source_status": "adopted"
+    "source_status": "adopted",
+    "policy_decision": "Docs/PATCH_INTENT_SOURCES.md#t36",
+    "evidence_directory": ".runtime/fallback-20261216-c01"
   },
   "SC-06": {
     "behavior": "同筆 TCP DoH 查詢內切換 Smart 備援",

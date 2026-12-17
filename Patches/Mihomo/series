@@ -41,3 +41,5 @@
 0046-discount-reused-bandwidth-proofs.patch
 0047-adapt-tcp-trial-wait.patch
 0048-key-smart-history-by-endpoint.patch
+0049-observe-smart-fallback-stages.patch
+0050-reselect-cached-udp-on-timeout-handoff.patch

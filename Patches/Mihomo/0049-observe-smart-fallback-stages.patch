@@ -1,0 +1,478 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index da8a63e..7f0e7b6 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -324,7 +324,7 @@ func (s *Smart) dialSelectedTCP(ctx context.Context, metadata *C.Metadata, selec
+ 	s.updateDialWinner(metadata, selection, p)
+ 	s.finishDialSelection(ctx, selection, p.Name(), nil)
+ 	s.onDialSuccess()
+-	return s.WrapConnWithMetric(conn, p, metadata, elapsed), nil
++	return s.wrapConnWithMetric(conn, p, metadata, elapsed, s.fallbackStage(ctx)), nil
+ }
+ 
+ func (s *Smart) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (C.PacketConn, error) {
+@@ -422,7 +422,7 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 			if receipt != nil && i > 0 && receipt.fallbackAt.IsZero() {
+ 				receipt.fallbackAt = start
+ 			}
+-			s.notePrimaryAttempt(ctx, proxy)
++			s.noteDialLaunch(ctx, proxy)
+ 			pc, err = proxy.ListenPacketContext(ctxDial, metadata)
+ 			if ctxDial.Err() != nil {
+ 				err = ctxDial.Err()
+@@ -471,7 +471,7 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 			s.updateDialWinner(metadata, selection, proxy)
+ 			s.onDialSuccess()
+ 			winner = proxy.Name()
+-			return s.WrapPacketConnWithMetric(pc, proxy, metadata, connectTime), nil
++			return s.wrapPacketConnWithMetric(pc, proxy, metadata, connectTime, s.fallbackStage(ctx)), nil
+ 		}
+ 
+ 		if singleProxyRetry {
+@@ -602,6 +602,10 @@ func (s *Smart) SupportUDP() bool {
+ }
+ 
+ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata, connectTime int64) C.Conn {
++	return s.wrapConnWithMetric(c, proxy, metadata, connectTime, nil)
++}
++
++func (s *Smart) wrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, stage *smartAttempts) C.Conn {
+ 	s.exitWatch.EnsureLoaded(proxy.Name())
+ 	if region, asn := s.exitWatch.Label(metadata.WildcardTarget, proxy.Name()); region != "" || asn != "" {
+ 		metadata.ExitGeoIP = region
+@@ -614,6 +618,9 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ 	start := time.Now()
+ 	timing := newSmartConnectionTiming(s.Name(), proxy.Name(), metadata.SmartTarget,
+ 		metadata.WildcardTarget, time.Duration(connectTime)*time.Millisecond, start)
++	if stage != nil {
++		stage.FlowID = timing.traceID
++	}
+ 
+ 	var firstReadErr atomic.TypedValue[error]
+ 	var firstReadLatency atomic.Int64
+@@ -657,7 +664,14 @@ func (s *Smart) WrapConnWithMetric(c C.Conn, proxy C.Proxy, metadata *C.Metadata
+ }
+ 
+ func (s *Smart) WrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadata *C.Metadata, connectTime int64) C.PacketConn {
++	return s.wrapPacketConnWithMetric(pc, proxy, metadata, connectTime, nil)
++}
++
++func (s *Smart) wrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, stage *smartAttempts) C.PacketConn {
+ 	observation := newSmartUDPObservation(s.Name(), proxy.Name(), metadata, nil)
++	if stage != nil {
++		stage.FlowID = observation.base.FlowID
++	}
+ 	s.exitWatch.EnsureLoaded(proxy.Name())
+ 	if region, asn := s.exitWatch.Label(metadata.WildcardTarget, proxy.Name()); region != "" || asn != "" {
+ 		metadata.ExitGeoIP = region
+diff --git a/adapter/outboundgroup/smart_choice.go b/adapter/outboundgroup/smart_choice.go
+index a9439e2..a9410ad 100644
+--- a/adapter/outboundgroup/smart_choice.go
++++ b/adapter/outboundgroup/smart_choice.go
+@@ -62,14 +62,24 @@ func (s *Smart) storeDialWinner(metadata *C.Metadata, asnNumber string, proxy C.
+ 	})
+ }
+ 
+-func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata) (smartDialSelection, error) {
++func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata) (choice smartDialSelection, selectionErr error) {
+ 	all, excluded := s.dialMembers(ctx)
++	stage := s.fallbackStage(ctx)
++	if stage != nil {
++		stage.Rounds++
++		stage.Members, stage.DialID = len(all), smartDialID(ctx)
++		stage.Selection, stage.RelativeRequest = "empty", 0
++		defer func() { stage.selected(choice) }()
++	}
+ 	if len(all) == 0 {
+ 		return smartDialSelection{}, errSmartNoEligible
+ 	}
+ 	// Resolve once under this stage's budget before ranking can start an
+ 	// independent background DNS timeout. getASNCode caches on metadata.
+ 	if s.fallback != nil || ctx.Value(smartBackupKey{}) != nil {
++		if stage != nil {
++			stage.Selection = "resolve"
++		}
+ 		s.getASNCodeContext(ctx, metadata)
+ 		if err := ctx.Err(); err != nil {
+ 			return smartDialSelection{}, err
+@@ -93,14 +103,26 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 		log.Debugln("[Smart] Relative request: group=[%s] host=[%s] request=%d revision=%d trial=%t bonus=%t", s.Name(), metadata.ObservationHost, relative.Request, relative.Revision, relative.Trial, relative.HasBonus)
+ 	}
+ 	metadata.RelativeCacheScope = relative.CacheScope
++	if stage != nil {
++		stage.RelativeRequest, stage.Selection = relative.Request, "cached"
++	}
+ 	opts := smartSelectionOptions{members: members, cachedOnly: true, checkPriority: !s.prioritySortOnly && metadata.NetWork == C.TCP && len(s.policyPriority) > 0}
+ 	proxies, asn, state := s.selectProxiesWithState(metadata, all, opts)
+ 	if !state.fixed && (relative.Trial || relative.HasBonus) {
+ 		if selected, ok := s.relativeSelection(metadata, all, opts.members, proxies, state, relative); ok {
++			if stage != nil {
++				stage.Selection = "relative"
++				if relative.Trial {
++					stage.Selection = "trial"
++				}
++			}
+ 			return selected, nil
+ 		}
+ 	}
+ 	reuse := smartDialSelection{proxies: proxies, asnNumber: asn, cached: state.cached}
++	if stage != nil && state.fixed {
++		stage.Selection = "fixed"
++	}
+ 	if state.fixed || (len(proxies) > 0 && !state.cacheExpired && state.reselect == "") {
+ 		return reuse, nil
+ 	}
+@@ -131,23 +153,38 @@ func (s *Smart) prepareDialSelection(ctx context.Context, metadata *C.Metadata)
+ 		}
+ 		// Also capture a completed rejection with an unused preview opportunity.
+ 		pending := s.recovery.pending.Load()
++		if stage != nil {
++			stage.Selection = "fresh"
++		}
+ 		selection, err := s.freshDialElection(metadata, all, freshOpts, state, flight)
+ 		if err == nil && excluded == "" && pending != nil && pending.members == opts.members && !selection.fixed && len(selection.proxies) == 1 && pending.failed == selection.proxies[0].Name() &&
+ 			pending.election == state.key && pending.address == metadata.RemoteAddress() {
+ 			selection.recovery = &smartHealthRetry{batch: pending, reselect: func() (smartDialSelection, error) {
+ 				current := s.groupProxies(false, s.fallback == nil)
+ 				freshOpts.members = s.memberIndex(current)
+-				return s.freshDialElection(metadata, current, freshOpts, state, flight)
++				fresh, err := s.freshDialElection(metadata, current, freshOpts, state, flight)
++				if stage != nil {
++					stage.Rounds++
++					stage.Selection, stage.Members = "recovery", len(current)
++					stage.selected(fresh)
++				}
++				return fresh, err
+ 			}}
+ 		}
+ 		return selection, err
+ 	}
+ 
+ 	if len(proxies) > 0 && state.cached != nil {
++		if stage != nil {
++			stage.Selection = "stale"
++		}
+ 		log.Debugln("[Smart] Selection follower uses stale winner: group=[%s] target=[%s]", s.Name(), metadata.SmartTarget)
+ 		return reuse, nil
+ 	}
+ 
++	if stage != nil {
++		stage.Selection = "follower"
++	}
+ 	winner, err := flight.wait(ctx)
+ 	if err != nil {
+ 		return smartDialSelection{}, fmt.Errorf("smart selection wait failed for %s: %w", metadata.SmartTarget, err)
+diff --git a/adapter/outboundgroup/smart_dial.go b/adapter/outboundgroup/smart_dial.go
+index 829f824..4f4463a 100644
+--- a/adapter/outboundgroup/smart_dial.go
++++ b/adapter/outboundgroup/smart_dial.go
+@@ -162,7 +162,7 @@ func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata
+ 		return nil, nil, 0, errSmartSelectionMissingWinner
+ 	}
+ 	if len(proxies) == 1 {
+-		s.notePrimaryAttempt(ctx, proxies[0])
++		s.noteDialLaunch(ctx, proxies[0])
+ 		conn, elapsed, err := dial(ctx, proxies[0], metadata, start)
+ 		if ctx.Err() != nil {
+ 			err = ctx.Err()
+@@ -187,7 +187,7 @@ func (s *Smart) raceDialContext(ctx context.Context, proxies []C.Proxy, metadata
+ 	launch := func(until int, startedAt time.Time) {
+ 		for launched < until {
+ 			index := launched
+-			s.notePrimaryAttempt(ctx, proxies[index])
++			s.noteDialLaunch(ctx, proxies[index])
+ 			launched++
+ 			target := metadata.Clone()
+ 			go func() {
+diff --git a/adapter/outboundgroup/smart_fallback.go b/adapter/outboundgroup/smart_fallback.go
+index fcf94a2..25bcd4f 100644
+--- a/adapter/outboundgroup/smart_fallback.go
++++ b/adapter/outboundgroup/smart_fallback.go
+@@ -59,6 +59,7 @@ type smartAttemptKey struct{}
+ type smartAttempts struct {
+ 	owner *Smart
+ 	names map[string]bool
++	smartFallbackStage
+ }
+ 
+ func attemptKey(p C.Proxy) string {
+@@ -68,13 +69,23 @@ func attemptKey(p C.Proxy) string {
+ 	return p.Name()
+ }
+ 
+-// Called by the election owner at launch, never by racing dial goroutines.
+-func (s *Smart) notePrimaryAttempt(ctx context.Context, proxy C.Proxy) {
+-	if s.fallback == nil {
+-		return
++// Only the coordinator writes these counters, never racing dial goroutines.
++func (s *Smart) fallbackStage(ctx context.Context) *smartAttempts {
++	if s.fallback != nil {
++		if a, _ := ctx.Value(smartAttemptKey{}).(*smartAttempts); a != nil && a.owner == s {
++			return a
++		}
++	}
++	if b, _ := ctx.Value(smartBackupKey{}).(*smartBackup); b != nil && b.group == s.Name() {
++		return &b.attempts
+ 	}
+-	if a, _ := ctx.Value(smartAttemptKey{}).(*smartAttempts); a != nil && a.owner == s {
+-		a.names[attemptKey(proxy)] = true
++	return nil
++}
++
++func (s *Smart) noteDialLaunch(ctx context.Context, proxy C.Proxy) {
++	if stage := s.fallbackStage(ctx); stage != nil {
++		stage.Launches++
++		stage.names[attemptKey(proxy)] = true
+ 	}
+ }
+ 
+@@ -102,8 +113,9 @@ func (s *Smart) electionFailure(ctx context.Context, err error) error {
+ 
+ type smartBackupKey struct{}
+ type smartBackup struct {
+-	group string
+-	skip  map[string]bool
++	group    string
++	skip     map[string]bool
++	attempts smartAttempts
+ }
+ 
+ // Never publish a request-specific slice into the shared provider index.
+@@ -150,6 +162,7 @@ func withSmartFallback[T C.Connection](ctx context.Context, s *Smart, metadata *
+ 		first = limited
+ 	}
+ 	original := *metadata
++	started := time.Now()
+ 	c, err := primary(first, metadata)
+ 	if err == nil {
+ 		return c, nil
+@@ -174,16 +187,24 @@ func withSmartFallback[T C.Connection](ctx context.Context, s *Smart, metadata *
+ 	}
+ 	var shared *smartElectionFailure
+ 	if errors.As(err, &shared) && shared.group == s.Name() {
++		attempts.Shared = len(shared.attempted)
+ 		for _, name := range shared.attempted {
+ 			attempts.names[name] = true
+ 		}
+ 	}
+-	log.Debugln("[Smart] Fallback: group=[%s] backup=[%s] event=%s attempted=%d", s.Name(), f.group.Name(), event, len(attempts.names))
+-	next := context.WithValue(ctx, smartBackupKey{}, &smartBackup{group: f.group.Name(), skip: attempts.names})
++	id, ordinal := smartexternal.NextFallback(ctx)
++	entry := smartFallbackRecord{SchemaVersion: 1, RequestID: id, Handoff: ordinal, Network: original.NetWork.String(), Group: s.Name(), Backup: f.group.Name(), Trigger: event}
++	// Retain the historical handoff prefix. The structured payload on that
++	// same line distinguishes unique exclusions from local dial launches.
++	log.Debugln("[Smart] Fallback: group=[%s] backup=[%s] event=%s attempted=%d [SmartFallback] %s", entry.Group, entry.Backup, event, len(attempts.names), entry.encode(first, "primary", started, attempts, err))
++	b := &smartBackup{group: entry.Backup, skip: attempts.names, attempts: smartAttempts{names: make(map[string]bool)}}
++	next := context.WithValue(ctx, smartBackupKey{}, b)
+ 	// Closure metrics read the tracker UUID assigned after delivery. Use
+ 	// the caller's metadata pointer for both successful paths.
+ 	*metadata = original
++	started = time.Now()
+ 	conn, backupErr := backup(next, metadata)
++	log.Debugln("[SmartFallback] %s", entry.encode(ctx, "backup", started, &b.attempts, backupErr))
+ 	if backupErr != nil {
+ 		return zero, errors.Join(err, fmt.Errorf("Smart fallback %q: %w", f.group.Name(), backupErr))
+ 	}
+diff --git a/adapter/outboundgroup/smart_fallback_observation.go b/adapter/outboundgroup/smart_fallback_observation.go
+new file mode 100644
+index 0000000..3b27c90
+--- /dev/null
++++ b/adapter/outboundgroup/smart_fallback_observation.go
+@@ -0,0 +1,115 @@
++package outboundgroup
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"io"
++	"net"
++	"strconv"
++	"syscall"
++	"time"
++
++	"github.com/metacubex/mihomo/common/utils"
++)
++
++// A fresh process prefix and an in-memory publication sequence identify one
++// cached win, even if a later election picks the same proxy. No target, proxy
++// identity, memory address, or stable client identifier is needed.
++var smartFallbackProcess = utils.NewUUIDV4().String()
++
++// Members and candidates describe the final selection round, after backup
++// exclusions. A cached winner is one candidate, not a full health census.
++// Launches and distinct keys span all rounds of this stage. A follower can
++// inherit exclusions without launching its own dial.
++type smartFallbackStage struct {
++	Selection       string `json:"selection"`
++	Members         int    `json:"members"`
++	Candidates      int    `json:"candidates"`
++	Rounds          int    `json:"rounds"`
++	Launches        int    `json:"launches"`
++	Distinct        int    `json:"distinct"`
++	Shared          int    `json:"shared"`
++	DialID          uint64 `json:"dial_id,omitempty"`
++	RelativeRequest uint64 `json:"relative_request,omitempty"`
++	FlowID          string `json:"flow_id,omitempty"`
++	cacheGeneration uint64
++}
++
++func (s *smartFallbackStage) selected(choice smartDialSelection) {
++	s.Candidates = len(choice.proxies)
++	s.cacheGeneration = 0
++	if choice.fixed {
++		s.Selection = "fixed"
++	}
++	if choice.cached != nil && (s.Selection == "cached" || s.Selection == "stale" || s.Selection == "follower") {
++		s.cacheGeneration = choice.cached.Generation
++	}
++}
++
++type smartFallbackRecord struct {
++	SchemaVersion int    `json:"schema_version"`
++	RequestID     string `json:"request_id"`
++	Handoff       uint64 `json:"handoff"`
++	Network       string `json:"network"`
++	Group         string `json:"group"`
++	Backup        string `json:"backup"`
++	Trigger       string `json:"trigger"`
++	Phase         string `json:"phase"`
++	Outcome       string `json:"outcome"`
++	ElapsedMS     int64  `json:"elapsed_ms"`
++	BudgetMS      int64  `json:"budget_ms"`
++	CacheRef      string `json:"cache_ref,omitempty"`
++	smartFallbackStage
++}
++
++func (r smartFallbackRecord) encode(ctx context.Context, phase string, start time.Time, stage *smartAttempts, err error) string {
++	r.Phase = phase
++	r.smartFallbackStage = stage.smartFallbackStage
++	if stage.cacheGeneration != 0 {
++		r.CacheRef = smartFallbackProcess + "-" + strconv.FormatUint(stage.cacheGeneration, 16)
++	}
++	r.Distinct = len(stage.names)
++	if r.Selection == "" {
++		r.Selection = "unobserved"
++	}
++	r.ElapsedMS = time.Since(start).Milliseconds()
++	if deadline, ok := ctx.Deadline(); ok && deadline.After(start) {
++		r.BudgetMS = deadline.Sub(start).Milliseconds()
++	}
++	r.Outcome = smartFallbackOutcome(ctx, err)
++	// All fields are strings or bounded counters. Never serialize adapter errors,
++	// addresses, node names, exclusion keys or destinations.
++	data, _ := json.Marshal(r)
++	return string(data)
++}
++
++func smartFallbackOutcome(ctx context.Context, err error) string {
++	if err == nil {
++		return "connected"
++	}
++	if errors.Is(err, errSmartNoEligible) {
++		return "no-eligible-candidate"
++	}
++	if outcome := smartDialOutcome(ctx, err); outcome != "failed" {
++		return outcome
++	}
++	var dns *net.DNSError
++	var op net.Error
++	switch {
++	case errors.As(err, &dns):
++		return "dns-error"
++	case errors.As(err, &op) && op.Timeout(), errors.Is(err, syscall.ETIMEDOUT):
++		return "timeout"
++	case errors.Is(err, syscall.ECONNREFUSED):
++		return "refused"
++	case errors.Is(err, syscall.ECONNRESET):
++		return "reset"
++	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
++		return "unreachable"
++	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
++		return "eof"
++	default:
++		return "failed"
++	}
++}
+diff --git a/adapter/outboundgroup/smart_health_recovery.go b/adapter/outboundgroup/smart_health_recovery.go
+index 35afd1e..dfb7596 100644
+--- a/adapter/outboundgroup/smart_health_recovery.go
++++ b/adapter/outboundgroup/smart_health_recovery.go
+@@ -231,7 +231,7 @@ func (s *Smart) dialDuringRecovery(ctx context.Context, p C.Proxy, metadata *C.M
+ 	defer cancel(errSmartDialRaceWon)
+ 	result := make(chan dialResult)
+ 	target := metadata.Clone()
+-	s.notePrimaryAttempt(ctx, p)
++	s.noteDialLaunch(ctx, p)
+ 	go func() {
+ 		conn, elapsed, err := s.singleDialContext(attempt, p, target, start)
+ 		select {
+diff --git a/component/smart/cache.go b/component/smart/cache.go
+index 2e19da9..14f0417 100644
+--- a/component/smart/cache.go
++++ b/component/smart/cache.go
+@@ -28,6 +28,8 @@ var (
+ 
+ 	unwrapCacheMu sync.Mutex
+ 	unwrapCache   *lru.LruCache[string, *UnwrapResult]
++	// Protected by unwrapCacheMu. Never reuse a generation after a cache reset.
++	unwrapGeneration uint64
+ 
+ 	recordCache *lru.LruCache[string, *AtomicStatsRecord]
+ 
+@@ -54,6 +56,7 @@ type (
+ 	// UnwrapResult is immutable after publication. Its identity distinguishes
+ 	// elections that happen to select the same proxy.
+ 	UnwrapResult struct {
++		Generation     uint64 `json:"-"`
+ 		EndpointID     string
+ 		Proxy          string
+ 		SelectedAt     time.Time
+@@ -203,6 +206,8 @@ func (s *Store) StoreUnwrapResult(group, config, target, asnNumber string, resul
+ 	}
+ 	unwrapCacheMu.Lock()
+ 	defer unwrapCacheMu.Unlock()
++	unwrapGeneration++
++	result.Generation = unwrapGeneration
+ 	unwrapCache.Set(FormatDBKey(config, group, target), &result)
+ }
+ 
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+index 9a25d51..77d5380 100644
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -8,13 +8,32 @@ import (
+ 	"sync"
+ 	"time"
+ 
++	"github.com/metacubex/mihomo/common/utils"
+ 	C "github.com/metacubex/mihomo/constant"
+ )
+ 
+ type requestKey struct{}
+ type requestScopes struct {
+-	mu   sync.Mutex
+-	seen map[string]bool
++	mu         sync.Mutex
++	seen       map[string]bool
++	fallbackID string
++	handoffs   uint64
++}
++
++// NextFallback identifies attempts across tunnel retries without consuming a
++// trial or creating a stable client identifier. Allocate only on a handoff.
++func NextFallback(ctx context.Context) (string, uint64) {
++	r, _ := ctx.Value(requestKey{}).(*requestScopes)
++	if r == nil {
++		return utils.NewUUIDV4().String(), 1
++	}
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	if r.fallbackID == "" {
++		r.fallbackID = utils.NewUUIDV4().String()
++	}
++	r.handoffs++
++	return r.fallbackID, r.handoffs
+ }
+ 
+ // Tunnel retries and UDP cooldown reselections reuse the same request budget.

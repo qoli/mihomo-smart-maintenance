@@ -1,0 +1,103 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+index 7f0e7b6..0bc9964 100644
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -357,6 +357,11 @@ func (s *Smart) listenPrimary(ctx context.Context, metadata *C.Metadata) (C.Pack
+ 			}
+ 			return pc, err
+ 		}
++		// A cooldown supersedes any prior timeout in this election, even
++		// when the budget expires before we can start another selection.
++		if primary := s.fallbackStage(ctx); primary != nil && primary.owner == s {
++			primary.timedOutUDP = nil
++		}
+ 		lastCoolingErr = err
+ 		log.Debugln("[Smart] UDP candidate invalidated before delivery: group=[%s] node=[%s] wildcard=[%s]",
+ 			s.Name(), cooling.node, cooling.wildcard)
+@@ -434,7 +439,11 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 					pc = nil
+ 				}
+ 			}
+-			recordFailure := err != nil && shouldRecordSmartDialFailure(ctxDial, err)
++			// Classify the actual dial before canceling its child context.
++			var outcome string
++			if err != nil {
++				outcome = smartDialOutcome(ctxDial, err)
++			}
+ 			cancel()
+ 			connectTime := time.Since(start).Milliseconds()
+ 			if receipt != nil && i == 0 {
+@@ -450,7 +459,8 @@ func (s *Smart) listenPacketSelection(ctx context.Context, metadata *C.Metadata)
+ 					return nil, err
+ 				}
+ 				finalErr = err
+-				if recordFailure {
++				s.noteCachedUDPFailure(ctx, metadata, selection, outcome)
++				if outcome == "failed" {
+ 					transportErr = err
+ 					go s.recordConnectionStats(metadata.Clone(), proxy, connectTime, 0, 0, 0, 0, 0, 0, nil, nil, err)
+ 				}
+diff --git a/adapter/outboundgroup/smart_fallback.go b/adapter/outboundgroup/smart_fallback.go
+index 25bcd4f..9474b39 100644
+--- a/adapter/outboundgroup/smart_fallback.go
++++ b/adapter/outboundgroup/smart_fallback.go
+@@ -8,6 +8,7 @@ import (
+ 	"strings"
+ 	"time"
+ 
++	"github.com/metacubex/mihomo/component/smart"
+ 	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/log"
+@@ -57,11 +58,37 @@ func parseSmartFallback(config map[string]any, opt GroupCommonOption, proxies ma
+ 
+ type smartAttemptKey struct{}
+ type smartAttempts struct {
+-	owner *Smart
+-	names map[string]bool
++	owner       *Smart
++	names       map[string]bool
++	timedOutUDP *smartUDPDeadline
+ 	smartFallbackStage
+ }
+ 
++// This is pending until the handoff is committed. Keep it off the normal
++// dial path and only retain the exact publication used by this request.
++type smartUDPDeadline struct {
++	winner      *smart.UnwrapResult
++	target, asn string
++}
++
++func (s *Smart) noteCachedUDPFailure(ctx context.Context, metadata *C.Metadata, selection smartDialSelection, outcome string) {
++	if selection.cached == nil || selection.fixed || len(selection.proxies) != 1 {
++		return
++	}
++	primary, _ := ctx.Value(smartAttemptKey{}).(*smartAttempts)
++	if primary == nil || primary.owner != s {
++		return
++	}
++	if outcome != "attempt-deadline" && outcome != "request-deadline" {
++		primary.timedOutUDP = nil
++		return
++	}
++	if primary.timedOutUDP == nil {
++		target, asn := smartWinnerCacheScope(metadata, selection.asnNumber)
++		primary.timedOutUDP = &smartUDPDeadline{winner: selection.cached, target: target, asn: asn}
++	}
++}
++
+ func attemptKey(p C.Proxy) string {
+ 	if id := smartexternal.EndpointOf(p); id != "" {
+ 		return "\x00endpoint:" + id
+@@ -192,6 +219,11 @@ func withSmartFallback[T C.Connection](ctx context.Context, s *Smart, metadata *
+ 			attempts.names[name] = true
+ 		}
+ 	}
++	// A pre-delivery timeout only changes the next election. Never remove
++	// a concurrently replaced winner, including one with the same name.
++	if pending := attempts.timedOutUDP; pending != nil && event == "dial-failed" && original.NetWork == C.UDP {
++		s.store.DeleteUnwrapResult(s.Name(), s.configName, pending.target, pending.asn, pending.winner)
++	}
+ 	id, ordinal := smartexternal.NextFallback(ctx)
+ 	entry := smartFallbackRecord{SchemaVersion: 1, RequestID: id, Handoff: ordinal, Network: original.NetWork.String(), Group: s.Name(), Backup: f.group.Name(), Trigger: event}
+ 	// Retain the historical handoff prefix. The structured payload on that

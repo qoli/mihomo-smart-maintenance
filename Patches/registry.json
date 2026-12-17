@@ -1051,5 +1051,56 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0049-observe-smart-fallback-stages.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "以請求與回退序號關聯主池失敗、備援撥號、TCP 首讀及 UDP 首回包，區分啟動數、共用排除與同筆快取的重複逾時。",
+    "contracts": [
+      "SC-02",
+      "SC-03",
+      "SC-05"
+    ],
+    "retire_when": "上游可等效區分共用失敗、重試、選舉來源、兩階段結果與實際回應且通過獨立契約。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_fallback.go",
+      "adapter/outboundgroup/smart_fallback_observation.go",
+      "adapter/outboundgroup/smart_health_recovery.go",
+      "component/smart/cache.go",
+      "component/smartexternal/selection.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a49",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t36"
+    ],
+    "test_suite": "smart-fallback",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0050-reselect-cached-udp-on-timeout-handoff.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "僅在快取 UDP 出口交付前逾時並確定轉備援時移除原發布，讓下一個請求正常選舉。",
+    "contracts": [
+      "SC-02",
+      "SC-03"
+    ],
+    "retire_when": "上游等效支援僅在已確認交接時處置快取逾時，保留同名新發布且不改評分、撥號預算與重試契約。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_fallback.go",
+      "adapter/outboundgroup/smart_choice.go",
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_selection.go",
+      "component/smart/cache.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a50",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t37"
+    ],
+    "test_suite": "smart-fallback",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }
