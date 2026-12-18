@@ -358,6 +358,26 @@ def checksums(output, paths):
     return path
 
 
+def finish_build_report(output, report):
+    """Discard only the Go SDK extracted for this run, keeping tool.json and the archive."""
+    for tool in report["tools"]:
+        if tool["kind"] != "go":
+            continue
+        sdk = output / "tools" / ("go-" + tool["key"]) / "go"
+        try:
+            if sdk.resolve() != output.resolve() / sdk.relative_to(output):
+                raise Error(f"unexpected SDK path: {sdk}")
+            shutil.rmtree(sdk)
+            report["go_sdk_removed"] = True
+        except (OSError, Error) as error:
+            # Cleanup must not replace a failed command's original diagnostic.
+            report["go_sdk_removed"] = False
+            report["go_sdk_cleanup_error"] = str(error)
+            print(f"warning: could not remove temporary Go SDK: {error}", file=sys.stderr)
+    report["finished_at"] = m.now()
+    m.write_json(output / "report.json", report)
+
+
 def build(workspace, target, output, cache, profile=None, package_version=None):
     plan, tools = policy()
     profile = selected_profile(plan, profile)
@@ -387,6 +407,7 @@ def build(workspace, target, output, cache, profile=None, package_version=None):
         go, info = tool_install("go", family + "-" + host(), output / "tools", cache, tools)
         report["tools"].append(info)
         env = go_environment(go, row, epoch)
+        report["go_cache"] = env["GOCACHE"]
         env["CGO_ENABLED"] = plan["cgo_enabled"]
         env["PATH"] = str(go.parent) + os.pathsep + env.get("PATH", "")
         if row.get("ndk"):
@@ -450,8 +471,7 @@ def build(workspace, target, output, cache, profile=None, package_version=None):
         report.update(status="failed", error=str(error))
         raise
     finally:
-        report["finished_at"] = m.now()
-        m.write_json(output / "report.json", report)
+        finish_build_report(output, report)
     return {"report": str(output / "report.json"), "status": report["status"], "version": version}
 
 
@@ -499,6 +519,7 @@ def source_bundle(workspace, output, cache, profile=None):
         go, info = tool_install("go", plan["default_go_family"] + "-" + host(), output / "tools", cache, tools)
         report["tools"].append(info)
         env = go_environment(go, {"goos": "linux", "goarch": "amd64"}, identity["source_date_epoch"])
+        report["go_cache"] = env["GOCACHE"]
         invoke([go, "mod", "vendor"], output, report, cwd=source, env=env)
         source_unchanged(profile, source, output, report["build_source_tree"])
         inputs = set(recipe()["files"])
@@ -543,8 +564,7 @@ def source_bundle(workspace, output, cache, profile=None):
         report.update(status="failed", error=str(error))
         raise
     finally:
-        report["finished_at"] = m.now()
-        m.write_json(output / "report.json", report)
+        finish_build_report(output, report)
     return {"report": str(output / "report.json"), "status": report["status"]}
 
 

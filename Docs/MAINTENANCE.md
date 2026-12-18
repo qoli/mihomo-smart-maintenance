@@ -45,6 +45,17 @@ verify、重播及測試報告均保存 scope；來源採用不提升 pending �
 路徑及碰撞檢查保護，不可藉此覆蓋 production Go source。這讓跨專案消費測試的
 runner／測試 fixture 也納入相同重播 tree，沒有另一套未校驗的測試輸入。
 
+## 本機空間管理
+
+日常 replay、測試與分發共用 `go env GOCACHE` 指向的編譯快取。本機使用
+`/Volumes/ColdStorage/Cache/go-build`，先以 `df -h "$(go env GOCACHE)"` 確認掛載。
+不要為每次 run 設定新的 `.runtime/.../go-cache`。需要冷快取對照時，在快取卷上使用
+獨立臨時目錄，記錄實驗條件並於結束後只清理該目錄。不要清空共用快取。
+
+`build` 與 `source` 使用完 Go SDK 後自動清理，保留封存檔與報告。
+多個 suite 如需固定 SDK，可共用一次 `tool` 的輸出。調查空間時先檢查
+`du -hd 1 .runtime | sort -h`，保留失敗證據、手工實驗、發佈產物及正在使用的目錄。
+
 ## 日常變更
 
 一般產品需求先判斷 owning layer。真正必須改 Smart 的需求，先界定可觀察行為、失敗語意、

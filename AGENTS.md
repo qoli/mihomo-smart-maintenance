@@ -42,6 +42,10 @@ source adoption never turns their pending or failed results into passes.
   regressions, full suites and router acceptance are distinct evidence.
 - `.runtime/` contains generated snapshots, binaries, indexes, objects and logs.
   Never commit it or subscriptions, credentials, live config or cache.db.
+- Reuse the shared Go build cache reported by `go env GOCACHE`. Check that
+  its volume is mounted before running suites. Do not create per-run Go caches
+  under `.runtime/` for routine builds. See the storage policy in
+  `Docs/MAINTENANCE.md` for isolated experiments and SDK retention.
 - Contract overlays contain Go tests and explicitly declared `kind: fixture`
   assets under `testdata/`. Fixtures may not replace production source. The
   consumer suite imports an exact localClash commit into a disposable snapshot;

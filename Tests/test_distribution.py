@@ -42,6 +42,40 @@ class DistributionTests(unittest.TestCase):
             self.assertIn(family + "-linux-amd64", tools["go"])
         self.assertIn("linux-amd64", tools["ndk"])
 
+    def test_build_cleanup_preserves_evidence_and_other_tools(self):
+        for status in ("packaged", "bundled", "failed"):
+            with self.subTest(status=status):
+                output = self.path / status
+                tool = output / "tools/go-test"
+                (tool / "go/bin").mkdir(parents=True)
+                (tool / "go/bin/go").write_bytes(b"sdk")
+                (tool / "tool.json").write_text("{}")
+                other = output / "tools/nfpm"
+                other.write_bytes(b"other")
+                report = {"status": status, "tools": [{"kind": "go", "key": "test"}, {"kind": "nfpm"}]}
+                d.finish_build_report(output, report)
+                saved = json.loads((output / "report.json").read_text())
+                self.assertEqual(saved["status"], status)
+                self.assertTrue(saved["go_sdk_removed"])
+                self.assertFalse((tool / "go").exists())
+                self.assertTrue((tool / "tool.json").exists())
+                self.assertEqual(other.read_bytes(), b"other")
+
+    def test_cleanup_refuses_redirected_sdk_and_preserves_build_failure(self):
+        outside = self.path / "outside"
+        (outside / "go").mkdir(parents=True)
+        output = self.path / "run"
+        (output / "tools").mkdir(parents=True)
+        (output / "tools/go-test").symlink_to(outside, target_is_directory=True)
+        report = {"status": "failed", "error": "compiler failed", "tools": [{"kind": "go", "key": "test"}]}
+        with patch("sys.stderr", io.StringIO()):
+            d.finish_build_report(output, report)
+        saved = json.loads((output / "report.json").read_text())
+        self.assertEqual(saved["error"], "compiler failed")
+        self.assertFalse(saved["go_sdk_removed"])
+        self.assertIn("unexpected SDK path", saved["go_sdk_cleanup_error"])
+        self.assertTrue((outside / "go").is_dir())
+
     def test_corrupt_cached_tool_fails_without_network_or_fallback(self):
         expected = hashlib.sha256(b"expected archive").hexdigest()
         cache = self.path / "cache"
