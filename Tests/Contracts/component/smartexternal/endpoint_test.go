@@ -171,6 +171,9 @@ func TestExternalRewardsEndpointCheckpointRestart(t *testing.T) {
 	}
 	r.Network = "udp"
 	u := reserveTrialDial(t, restored, r, now, "challenger")
+	if !restored.udpDeferred(Selection{byID: true}, id, now) {
+		t.Fatal("shared history not restored")
+	}
 	if h := restored.udpHistory[udpTrialKey{u.serviceKey, id}]; !h.delayed(now) || h.delayed(now.Add(udpTrialWindow)) {
 		t.Fatal("lost UDP timeout threshold or expiry")
 	}
@@ -181,5 +184,54 @@ func TestExternalRewardsEndpointCheckpointRestart(t *testing.T) {
 	cold.Configure(dir, true)
 	if cold.Delivery(id, now) != nil || len(cold.tcpHistory) != 0 {
 		t.Fatal("corrupt state used")
+	}
+}
+
+func TestExternalRewardsUDPSharedTimeoutRecovery(t *testing.T) {
+	now := time.Now()
+	s := NewStore()
+	s.Configure(t.TempDir(), true)
+	p, q := endpointFixture(s, now)
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	a, b := p.Entries[0].EndpointID, strings.Repeat("b", 64)
+	q.Network = "udp"
+	q.Members = IndexMembers([]C.Proxy{endpointProxy{name: "challenger", id: a}, endpointProxy{name: "baseline", id: b}, endpointProxy{name: "other", id: strings.Repeat("c", 64)}})
+	next := func(ip string) Selection { q.SourceIP = ip; return reserveTrialDial(t, s, q, now, "challenger") }
+	fail := func(v Selection) { s.RecordUDPTrial(v, a, b, "preferred_attempt_timeout", now) }
+	stale := s.RecordUDPTrial(next("192.0.2.1"), a, a, "", now)
+	v := next("192.0.2.2")
+	fail(v)
+	fail(v)
+	if s.udpDeferred(v, a, now) {
+		t.Fatal("duplicate counted twice")
+	}
+	fail(next("192.0.2.3"))
+	stale(now)
+	fresh := next("192.0.2.4")
+	reply := s.RecordUDPTrial(fresh, a, a, "", now)
+	if !s.udpDeferred(fresh, a, now) || s.udpDeferred(fresh, b, now) || s.udpDeferred(fresh, a, now.Add(udpTrialWindow)) {
+		t.Fatal("unexpected shared history")
+	}
+	choice := s.ChallengerWithEndpoints(fresh, []string{"challenger", "other"}, "baseline", now, nil)
+	if choice.Name != "other" || choice.Deferred != 1 {
+		t.Fatalf("choice %+v", choice)
+	}
+	reply(now)
+	if s.udpDeferred(fresh, a, now) {
+		t.Fatal("reply failed to restore exploration")
+	}
+	fail(next("192.0.2.2"))
+	fail(next("192.0.2.3"))
+	late := s.RecordUDPTrial(next("192.0.2.4"), a, a, "", now)
+	s.ResetConfiguration()
+	p, _ = endpointFixture(s, now)
+	if err := s.Replace(p, now); err != nil {
+		t.Fatal(err)
+	}
+	late(now)
+	if !s.udpDeferred(fresh, a, now) {
+		t.Fatal("old generation cleared history")
 	}
 }

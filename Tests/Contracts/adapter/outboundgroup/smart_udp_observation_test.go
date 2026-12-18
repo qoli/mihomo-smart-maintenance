@@ -132,3 +132,21 @@ func TestSmartUDPObservationFirstEventsAreConcurrentAndOnce(t *testing.T) {
 		t.Fatalf("events=%v", counts)
 	}
 }
+
+func TestExternalRewardsUDPReplyOnce(t *testing.T) {
+	for _, size := range []int{0, 1} {
+		o := newSmartUDPObservation("group", "node", &C.Metadata{NetWork: C.UDP}, func(smartUDPObservationEvent) {})
+		calls := 0
+		o.trialReply = func(time.Time) { calls++ }
+		o.reply(time.Now(), 0)
+		var wg sync.WaitGroup
+		for i := 0; i < 10; i++ {
+			wg.Add(1)
+			go func() { defer wg.Done(); o.reply(time.Now(), size) }()
+		}
+		wg.Wait()
+		if calls != size {
+			t.Fatalf("size=%d calls=%d", size, calls)
+		}
+	}
+}

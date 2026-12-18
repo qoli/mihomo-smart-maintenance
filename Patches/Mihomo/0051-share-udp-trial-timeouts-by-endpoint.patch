@@ -1,0 +1,175 @@
+diff --git a/adapter/outboundgroup/smart.go b/adapter/outboundgroup/smart.go
+--- a/adapter/outboundgroup/smart.go
++++ b/adapter/outboundgroup/smart.go
+@@ -481,7 +481,7 @@
+ 			s.updateDialWinner(metadata, selection, proxy)
+ 			s.onDialSuccess()
+ 			winner = proxy.Name()
+-			return s.wrapPacketConnWithMetric(pc, proxy, metadata, connectTime, s.fallbackStage(ctx)), nil
++			return s.wrapPacketConnWithMetric(pc, proxy, metadata, connectTime, s.fallbackStage(ctx), receipt), nil
+ 		}
+ 
+ 		if singleProxyRetry {
+@@ -674,11 +674,14 @@
+ }
+ 
+ func (s *Smart) WrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadata *C.Metadata, connectTime int64) C.PacketConn {
+-	return s.wrapPacketConnWithMetric(pc, proxy, metadata, connectTime, nil)
+-}
+-
+-func (s *Smart) wrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, stage *smartAttempts) C.PacketConn {
++	return s.wrapPacketConnWithMetric(pc, proxy, metadata, connectTime, nil, nil)
++}
++
++func (s *Smart) wrapPacketConnWithMetric(pc C.PacketConn, proxy C.Proxy, metadata *C.Metadata, connectTime int64, stage *smartAttempts, receipt *smartRewardDial) C.PacketConn {
+ 	observation := newSmartUDPObservation(s.Name(), proxy.Name(), metadata, nil)
++	if receipt != nil {
++		observation.trialReply = receipt.udpReply
++	}
+ 	if stage != nil {
+ 		stage.FlowID = observation.base.FlowID
+ 	}
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -237,7 +237,7 @@
+ 			if choice.Deferred > 0 {
+ 				c.UDPFirstBeforeID = endpoints[choice.BeforeDeprioritization]
+ 			}
+-			smartexternal.Default.RecordUDPTrial(view, view.UDPKey(preferredNode, c.UDPPreferredID), view.UDPKey(actual, c.UDPWinnerID), c.FallbackReason, now)
++			receipt.udpReply = smartexternal.Default.RecordUDPTrial(view, view.UDPKey(preferredNode, c.UDPPreferredID), view.UDPKey(actual, c.UDPWinnerID), c.FallbackReason, now)
+ 		}
+ 		if view.Trial && (!fallback || receipt.preferredOutcome == smartTrialPreferredError) {
+ 			smartexternal.Default.RecordTrialDial(view, preferredNode, !fallback, now)
+diff --git a/adapter/outboundgroup/smart_trial_dial.go b/adapter/outboundgroup/smart_trial_dial.go
+--- a/adapter/outboundgroup/smart_trial_dial.go
++++ b/adapter/outboundgroup/smart_trial_dial.go
+@@ -17,6 +17,7 @@
+ // Only the dial coordinator writes the observation. A TCP worker that is still
+ // pending when another candidate wins cannot turn that receipt into a failure.
+ type smartRewardDial struct {
++	udpReply                          func(time.Time)
+ 	tcpWait                           *smartexternal.TCPTrialWait
+ 	exploration                       bool
+ 	startedAt, fallbackAt, finishedAt time.Time
+diff --git a/adapter/outboundgroup/smart_udp_observation.go b/adapter/outboundgroup/smart_udp_observation.go
+--- a/adapter/outboundgroup/smart_udp_observation.go
++++ b/adapter/outboundgroup/smart_udp_observation.go
+@@ -43,20 +43,22 @@
+ }
+ 
+ type smartUDPObservation struct {
+-	metadata    *C.Metadata
+-	base        smartUDPObservationEvent
+-	started     time.Time
+-	now         func() time.Time
+-	mu          sync.Mutex
+-	rewardMu    sync.Mutex
+-	firstWrite  time.Time
+-	written     atomic.Bool
+-	replied     atomic.Bool
+-	writeOnce   sync.Once
+-	replyOnce   sync.Once
+-	noReplyOnce sync.Once
+-	closeOnce   sync.Once
+-	sink        func(smartUDPObservationEvent)
++	trialReplyOnce sync.Once
++	trialReply     func(time.Time)
++	metadata       *C.Metadata
++	base           smartUDPObservationEvent
++	started        time.Time
++	now            func() time.Time
++	mu             sync.Mutex
++	rewardMu       sync.Mutex
++	firstWrite     time.Time
++	written        atomic.Bool
++	replied        atomic.Bool
++	writeOnce      sync.Once
++	replyOnce      sync.Once
++	noReplyOnce    sync.Once
++	closeOnce      sync.Once
++	sink           func(smartUDPObservationEvent)
+ }
+ 
+ func newSmartUDPObservation(group, node string, metadata *C.Metadata, sink func(smartUDPObservationEvent)) *smartUDPObservation {
+@@ -126,6 +128,9 @@
+ }
+ 
+ func (o *smartUDPObservation) reply(at time.Time, n int) {
++	if n > 0 && o.trialReply != nil {
++		o.trialReplyOnce.Do(func() { o.trialReply(at) })
++	}
+ 	o.replyOnce.Do(func() {
+ 		o.rewardMu.Lock()
+ 		defer o.rewardMu.Unlock()
+diff --git a/component/smartexternal/selection.go b/component/smartexternal/selection.go
+--- a/component/smartexternal/selection.go
++++ b/component/smartexternal/selection.go
+@@ -325,7 +325,7 @@
+ 		if c.precedes(baseline) {
+ 			baseline = c
+ 		}
+-		if v.udpOrder != 0 && s.udpHistory[udpTrialKey{v.serviceKey, v.UDPKey(name, endpoints[name])}].delayed(now) {
++		if v.udpOrder != 0 && s.udpDeferred(v, v.UDPKey(name, endpoints[name]), now) {
+ 			deferred++
+ 		} else if c.precedes(available) {
+ 			available = c
+diff --git a/component/smartexternal/udp_trial.go b/component/smartexternal/udp_trial.go
+--- a/component/smartexternal/udp_trial.go
++++ b/component/smartexternal/udp_trial.go
+@@ -20,11 +20,11 @@
+ // Only the UDP trial coordinator calls this after delivering a channel.
+ // A newer successful preference or alternate also clears prior timeouts.
+ // Keep ordering across reloads, but reject late results from old snapshots.
+-func (s *Store) RecordUDPTrial(v Selection, preferred, winner, reason string, now time.Time) {
++func (s *Store) RecordUDPTrial(v Selection, preferred, winner, reason string, now time.Time) func(time.Time) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	if v.scope.Identity != s.identity || v.epoch != s.feedbackEpoch || v.udpOrder == 0 || v.trialScope == nil || s.policyDisabled || s.trials[v.serviceKey] != v.trialScope || s.snapshot.Mode != "apply" || !now.Before(s.snapshot.AsOf.Add(Lifetime)) {
+-		return
++		return nil
+ 	}
+ 	if v.byID {
+ 		s.dirtyLocked()
+@@ -33,6 +33,41 @@
+ 		s.updateUDPTrial(udpTrialKey{v.serviceKey, preferred}, v.udpOrder, reason == "preferred_attempt_timeout", now)
+ 	}
+ 	s.updateUDPTrial(udpTrialKey{v.serviceKey, winner}, v.udpOrder, false, now)
++	if !v.byID {
++		return nil
++	}
++	if preferred != winner && reason == "preferred_attempt_timeout" && ValidEndpointID(preferred) {
++		s.updateUDPTrial(udpTrialKey{udpAcrossServices, preferred}, v.udpOrder, true, now)
++	}
++	if !ValidEndpointID(winner) {
++		return nil
++	}
++	// Keep only the generation and endpoint, never the snapshot or member index.
++	identity, epoch, order := v.scope.Identity, v.epoch, v.udpOrder
++	return func(at time.Time) {
++		s.mu.Lock()
++		defer s.mu.Unlock()
++		if s.identity != identity || s.feedbackEpoch != epoch || s.policyDisabled || !s.snapshot.EndpointMode || s.snapshot.Mode != "apply" || at.Before(now) || !at.Before(now.Add(udpTrialWindow)) {
++			return
++		}
++		s.updateUDPTrial(udpTrialKey{udpAcrossServices, winner}, order, false, at)
++		s.dirtyLocked()
++	}
++}
++
++// Reserved digest uses a separate domain from structured service keys.
++// Share the checkpoint and eviction bound with scoped trial history.
++var udpAcrossServices = opaqueKey("udp-trial/across-services/v1")
++
++func (s *Store) udpDeferred(v Selection, id string, now time.Time) bool {
++	if s.udpHistory[udpTrialKey{v.serviceKey, id}].delayed(now) {
++		return true
++	}
++	if !v.byID {
++		return false
++	}
++	second := s.udpHistory[udpTrialKey{udpAcrossServices, id}].timeouts[1]
++	return !second.IsZero() && now.Before(second.Add(udpTrialWindow))
+ }
+ 
+ func (s *Store) updateUDPTrial(k udpTrialKey, order uint64, timeout bool, now time.Time) {

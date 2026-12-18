@@ -43,3 +43,4 @@
 0048-key-smart-history-by-endpoint.patch
 0049-observe-smart-fallback-stages.patch
 0050-reselect-cached-udp-on-timeout-handoff.patch
+0051-share-udp-trial-timeouts-by-endpoint.patch

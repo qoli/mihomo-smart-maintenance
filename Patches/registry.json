@@ -1102,5 +1102,29 @@
     ],
     "test_suite": "smart-fallback",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0051-share-udp-trial-timeouts-by-endpoint.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "按持久出口 ID 跨服務記住 UDP 輪試逾時，實際回包才清除跨服務記憶。",
+    "contracts": [
+      "SC-08",
+      "SC-09"
+    ],
+    "retire_when": "上游等效支援跨服務 UDP 輪試降序、有效回包恢復和過期探索並通過契約。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_trial_dial.go",
+      "adapter/outboundgroup/smart_udp_observation.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/udp_trial.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a51",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t38"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }
