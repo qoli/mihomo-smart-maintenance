@@ -497,3 +497,31 @@ func TestExternalRewardsGeneralBandwidthTransfer(t *testing.T) {
 		t.Fatal("must discount before choosing proof")
 	}
 }
+
+func TestExternalRewardsOriginalEvidenceClock(t *testing.T) {
+	s := NewStore()
+	at := time.Now()
+	p := rewardFixture(s, at)
+	e := &p.Entries[0]
+	p.AsOf = at.Add(20 * time.Minute)
+	e.Points = e.RawPoints / 2
+	e.ExpiresAt = at.Add(33 * time.Minute)
+	if err := s.Replace(p, p.AsOf); err != nil {
+		t.Fatal(err)
+	}
+	for _, age := range []time.Duration{20 * time.Minute, 33*time.Minute - time.Nanosecond, 33 * time.Minute} {
+		got := s.Status(at.Add(age)).Entries[0].EffectivePoints
+		want := 20 * math.Exp2(-age.Minutes()/20)
+		if age >= 33*time.Minute {
+			want = 0
+		}
+		if math.Abs(got-want) > 1e-12 {
+			t.Fatalf("age %v: got %g want %g", age, got, want)
+		}
+	}
+	p.Revision, p.BaseRevision = 2, 1
+	e.ExpiresAt = at.Add(5 * time.Minute)
+	if err := s.Replace(p, p.AsOf); err == nil {
+		t.Fatal("accepted legacy expiry")
+	}
+}

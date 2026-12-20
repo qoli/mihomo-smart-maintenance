@@ -486,7 +486,7 @@ index 00000000..4d4ebc3e
 +		s.trials = map[string]*trialState{}
 +	}
 +	for key := range s.trials {
-+		if s.snapshot.Mode != "apply" || !now.Before(s.trials[key].lastUsed.Add(Lifetime)) {
++		if s.snapshot.Mode != "apply" || !now.Before(s.trials[key].lastUsed.Add(rotationLifetime)) {
 +			delete(s.trials, key)
 +		}
 +	}
@@ -693,7 +693,7 @@ diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
 index 2ad3a533..9cfc14b9 100644
 --- a/component/smartexternal/wire.go
 +++ b/component/smartexternal/wire.go
-@@ -1,16 +1,15 @@
+@@ -1,16 +1,16 @@
 -// Package smartexternal defines the observation-only controller contract.
 -// It cannot enable routing changes or overwrite Smart's learned weights.
 +// Package smartexternal defines the versioned external Smart reward contracts.
@@ -709,9 +709,10 @@ index 2ad3a533..9cfc14b9 100644
  
  const SchemaVersion = 1
  const Model = "positive_bandwidth_v2"
++const rotationLifetime = 5 * time.Minute
 +const RelativeModel = "relative_bandwidth_v1"
- const HalfLife = 2 * time.Minute
- const Lifetime = 5 * time.Minute
+ const HalfLife = 20 * time.Minute
+ const Lifetime = 33 * time.Minute
  const Path = "/smart/external-rewards"
 @@ -22,6 +21,7 @@ type Identity struct {
  }

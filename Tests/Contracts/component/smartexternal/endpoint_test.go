@@ -157,7 +157,7 @@ func TestExternalRewardsEndpointCheckpointRestart(t *testing.T) {
 	if d := restored.Delivery(id, now); d == nil || d.TCP != 2 || d.UDP != 1 || d.Failures != 1 || d.Bytes != 900 || d.Destinations != 1 {
 		t.Fatalf("wrong recent delivery: %+v", d)
 	}
-	if restored.Delivery(id, now.Add(Lifetime)) != nil {
+	if restored.Delivery(id, now.Add(5*time.Minute)) != nil {
 		t.Fatal("stale delivery")
 	}
 	r.Chains = []string{"backup"}

@@ -1012,7 +1012,7 @@ new file mode 100644
 index 0000000..62b1e67
 --- /dev/null
 +++ b/component/smartexternal/delivery.go
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,112 @@
 +package smartexternal
 +
 +import (
@@ -1020,6 +1020,8 @@ index 0000000..62b1e67
 +	"math/bits"
 +	"time"
 +)
++
++const deliveryLifetime = 5 * time.Minute
 +
 +const (
 +	deliveryLimit  = 512
@@ -1070,7 +1072,7 @@ index 0000000..62b1e67
 +	}
 +	at := now.Truncate(deliveryBucket).Unix()
 +	buckets := m[id]
-+	for len(buckets) > 0 && buckets[0].At <= now.Add(-Lifetime).Unix() {
++	for len(buckets) > 0 && buckets[0].At <= now.Add(-deliveryLifetime).Unix() {
 +		buckets = buckets[1:]
 +	}
 +	if len(buckets) == 0 || buckets[len(buckets)-1].At < at {
@@ -1108,7 +1110,7 @@ index 0000000..62b1e67
 +	var d Delivery
 +	var hosts uint64
 +	for _, b := range s.history.deliveries[id] {
-+		if b.At > now.Unix() || b.At <= now.Add(-Lifetime).Unix() {
++		if b.At > now.Unix() || b.At <= now.Add(-deliveryLifetime).Unix() {
 +			continue
 +		}
 +		d.TCP += b.TCP
@@ -1384,7 +1386,7 @@ index 0000000..d2efbc3
 +	}
 +	s.trials = map[string]*trialState{}
 +	for _, r := range cp.Rotation {
-+		if !ValidEndpointID(r.Service) || !recentSample(r.Last, now, Lifetime) || len(r.Tried) > triedLimit || len(r.Dial) > trialDialHistoryLimit {
++		if !ValidEndpointID(r.Service) || !recentSample(r.Last, now, rotationLifetime) || len(r.Tried) > triedLimit || len(r.Dial) > trialDialHistoryLimit {
 +			continue
 +		}
 +		state := &trialState{requests: r.Requests, lastUsed: r.Last, tried: map[string]uint64{}, dialResults: map[string]trialDialResult{}}
@@ -1402,12 +1404,12 @@ index 0000000..d2efbc3
 +	}
 +	s.history.deliveries = map[string][]deliveryBucketValue{}
 +	for id, rows := range cp.Deliveries {
-+		if !ValidEndpointID(id) || len(rows) > int(Lifetime/deliveryBucket) {
++		if !ValidEndpointID(id) || len(rows) > int(deliveryLifetime/deliveryBucket) {
 +			continue
 +		}
 +		var last int64
 +		for _, b := range rows {
-+			if b.At > last && b.Bytes >= 0 && recentSample(time.Unix(b.At, 0), now, Lifetime) {
++			if b.At > last && b.Bytes >= 0 && recentSample(time.Unix(b.At, 0), now, deliveryLifetime) {
 +				s.history.deliveries[id] = append(s.history.deliveries[id], b)
 +				last = b.At
 +			}
@@ -1441,7 +1443,7 @@ index 0000000..d2efbc3
 +		}
 +	}
 +	for service, state := range s.trials {
-+		if !ValidEndpointID(service) || !recentSample(state.lastUsed, now, Lifetime) || len(cp.Rotation) >= rotationLimit {
++		if !ValidEndpointID(service) || !recentSample(state.lastUsed, now, rotationLifetime) || len(cp.Rotation) >= rotationLimit {
 +			continue
 +		}
 +		r := savedRotation{service, state.lastUsed, state.requests, map[string]uint64{}, map[string]savedDial{}}
@@ -1459,7 +1461,7 @@ index 0000000..d2efbc3
 +	}
 +	for id, rows := range s.history.deliveries {
 +		for _, b := range rows {
-+			if recentSample(time.Unix(b.At, 0), now, Lifetime) {
++			if recentSample(time.Unix(b.At, 0), now, deliveryLifetime) {
 +				cp.Deliveries[id] = append(cp.Deliveries[id], b)
 +			}
 +		}

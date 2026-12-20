@@ -434,8 +434,8 @@ new file mode 100644
 +
 +const SchemaVersion = 1
 +const Model = "positive_bandwidth_v2"
-+const HalfLife = 2 * time.Minute
-+const Lifetime = 5 * time.Minute
++const HalfLife = 20 * time.Minute
++const Lifetime = 33 * time.Minute
 +const Path = "/smart/external-rewards"
 +
 +type Identity struct {

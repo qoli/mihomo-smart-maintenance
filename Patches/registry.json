@@ -648,7 +648,7 @@
   },
   "0033-observe-expiring-external-rewards.patch": {
     "origin_task": "01a23f74-fd46-7fb1-9b73-cb8a2e4e2484",
-    "purpose": "接收 LocalClash 計算的帶期限外部加分快照，僅提供 observe 模式、原子版本回讀、精確來源／host／協定／完整鏈觀測及撤銷紀錄；不寫原生學習權重、不改選路或 winner。",
+    "purpose": "接收 LocalClash 計算的外部加分快照（20 分鐘半衰、33 分鐘到期），僅提供 observe 模式、原子版本回讀、精確來源／host／協定／完整鏈觀測及撤銷紀錄；不寫原生學習權重、不改選路或 winner。",
     "contracts": [
       "SC-08",
       "SC-05"
