@@ -5,7 +5,7 @@
       "family": "1.20",
       "host": "darwin-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.20.darwin-amd64.tar.gz",
-      "sha256": "a37a5bff0ce4928c8a646e70bd1a8fa57d1d9d89b0550347ca9918d805bfbf99",
+      "sha256": "a5db5e5d7497a3ffaefd0c919d1e15f32d6476095ee695cb0f468ba6e85b1ae4",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -13,7 +13,7 @@
       "family": "1.20",
       "host": "darwin-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.20.darwin-arm64.tar.gz",
-      "sha256": "c07b13dfb353f309cd56f8c272da8c77676a4017d54afa59fec2fde17b38cb10",
+      "sha256": "4796ba7bad23cc8c03eb29e0cbc3d25f9e3f65de5b5927d3371c1064672b8628",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -21,7 +21,7 @@
       "family": "1.20",
       "host": "linux-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.20.linux-amd64.tar.gz",
-      "sha256": "30b5f231d3d933f9cb5f3b7330a93a556dcf1a99cb95d5c9c74745c152e8c03c",
+      "sha256": "fe106a59502e5de94735f055e9d6ec77bbcd88405e2cd86a1de4226a123b1e2e",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -29,7 +29,7 @@
       "family": "1.20",
       "host": "linux-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.20.linux-arm64.tar.gz",
-      "sha256": "66de7b90e55c7b0c1def886710a46568d41d25e59ec2df426837fac44544b333",
+      "sha256": "f250c74b9cba6acc2664523f96e5cdb3d18734428da3ad8bb322f94009e83d24",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -37,7 +37,7 @@
       "family": "1.21",
       "host": "darwin-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.21.darwin-amd64.tar.gz",
-      "sha256": "4e6c588e8dea1e6a036cc0fd1ce6bb12e2aad59e584fabff1e7ea1be35c91e4b",
+      "sha256": "070343c926b005d2a028c4f45e1fb707c927baaf39191b0b71d7f0d86a86d768",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -45,7 +45,7 @@
       "family": "1.21",
       "host": "darwin-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.21.darwin-arm64.tar.gz",
-      "sha256": "7516a805a13cc088d667d4abbeb7ffa8f873fee88ab3dff2c5bd944e89fe640e",
+      "sha256": "81fe29a9f833811773978d0db43a98d9bd93bf351b1b08608699403e8869e24b",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -53,7 +53,7 @@
       "family": "1.21",
       "host": "linux-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.21.linux-amd64.tar.gz",
-      "sha256": "a29bce22d448b3d47bd792243134bbd3ce1012c14819fe4c3033b48d738c7389",
+      "sha256": "4e697354b41582489c99ad9d5b9699a25b8a6fc6db0aa5d4af2a4929a03fe0f7",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -61,7 +61,7 @@
       "family": "1.21",
       "host": "linux-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.21.linux-arm64.tar.gz",
-      "sha256": "77d703018639ccf9d6c97d8a67bb48381cc55276ef34ed0601e255b8a3fbf3e4",
+      "sha256": "5c9c5fa1795b248401049cdc3e16f566da21710051629243e0dff895dfabd258",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -69,7 +69,7 @@
       "family": "1.22",
       "host": "darwin-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.22.darwin-amd64.tar.gz",
-      "sha256": "fbf044bd73086e9a61a2172274299ea00a900671488ad18022987f6986f2fb11",
+      "sha256": "b5cb8970e770c300f2f35591a7fd99d6e13b91c230900e397063d2af6cf43a70",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -77,7 +77,7 @@
       "family": "1.22",
       "host": "darwin-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.22.darwin-arm64.tar.gz",
-      "sha256": "a3e83b82155d3aad410f3b667481d466473d15257f314c71e56e464b156f68ff",
+      "sha256": "7c818d85423120ba068eb984f5cec0ba64780d4172c697c347cacfaefa3853ba",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -85,7 +85,7 @@
       "family": "1.22",
       "host": "linux-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.22.linux-amd64.tar.gz",
-      "sha256": "02bd4876fe9335ac10a8c5fea2709992dd1da7efb171fe64976fa6af13e212c8",
+      "sha256": "aa67ff1df7405a213764ccb08b6fd5a3c3fac9543141bbae19bb8d2013805eb5",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -93,7 +93,7 @@
       "family": "1.22",
       "host": "linux-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.22.linux-arm64.tar.gz",
-      "sha256": "b7e8aa11b793522ac6400740c76a730db48a21cf5d66f1379e09eac7e6e05f18",
+      "sha256": "56502a28d35cf2b268c59a3561daf971a9615d7ddba930bfc24e7c10cb43f9ae",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -101,7 +101,7 @@
       "family": "1.23",
       "host": "darwin-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.23.darwin-amd64.tar.gz",
-      "sha256": "372da21ae5bd465a3e93910629a82ac70ae0bae713c95be52b1b3b5f73c7f011",
+      "sha256": "9c3608fec2c3d601ba2dfcda6372e6b2d4d2e23d2a04953c8775d192903d8d51",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -109,7 +109,7 @@
       "family": "1.23",
       "host": "darwin-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.23.darwin-arm64.tar.gz",
-      "sha256": "fb39ddbd5af8fcce0665714fcf5935703ae3d472cea8b3c6297bc95e8950668a",
+      "sha256": "68517102e48d72344199a8e8f74251875bac69ab96de793acf53a114f4e55146",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -117,7 +117,7 @@
       "family": "1.23",
       "host": "linux-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.23.linux-amd64.tar.gz",
-      "sha256": "6f60f7cbdd18428f8fe78647c561448c2fd9d323d0ec1bf1465a536b1e6d7f51",
+      "sha256": "0382cfa4894a46fa7401e693a257e33889063500627b7c0f8c3c24f3fd5d5c57",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -125,7 +125,7 @@
       "family": "1.23",
       "host": "linux-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.23.linux-arm64.tar.gz",
-      "sha256": "57aeef976fbc24aa3d0d447adef0f9e304fb5aefa33a75df4791077183244f59",
+      "sha256": "76021d8e9bc56511d53c744f072b4fc85ec4cd4da4b70d9874a0da4498a9d3a0",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -133,7 +133,7 @@
       "family": "1.24",
       "host": "darwin-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.24.darwin-amd64.tar.gz",
-      "sha256": "450b845690d8aadfdb8c09c1ad00f55f73800173285dc124f78b3230c8e76cc3",
+      "sha256": "fdacff9325d3d57f74409dc2c86846a47af02aa256f3d004ec24797bbadb5542",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -141,7 +141,7 @@
       "family": "1.24",
       "host": "darwin-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.24.darwin-arm64.tar.gz",
-      "sha256": "57576b28141638f5507e185e74e8953e8ed7e46b64990c26570e9ffbbd7c5ed9",
+      "sha256": "79be659f4f1b9fe8fd9a1cb916858da4072fae84ddc58423b2ce7312baa9f951",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -149,7 +149,7 @@
       "family": "1.24",
       "host": "linux-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.24.linux-amd64.tar.gz",
-      "sha256": "a998c901b38429aafff1e50d0c521e95bd037a5f4785640bfbf4efa949003b48",
+      "sha256": "8727799082e60f1a97d6dbca9b327b94aaa80be9f0f40c4e5725b85dbcb61c6b",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -157,7 +157,7 @@
       "family": "1.24",
       "host": "linux-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.24.linux-arm64.tar.gz",
-      "sha256": "b2e7f2bf0cd1c504f7ab5b726b366b84d99b30290a67c8d6d0ee4723dbf0d421",
+      "sha256": "ca666a7713fbfc9faa5a588656709a6c0d83f86d6e8a0f5f7d61c3e0e20e4060",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -165,7 +165,7 @@
       "family": "1.25",
       "host": "darwin-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.25.darwin-amd64.tar.gz",
-      "sha256": "9809de86f0934ef39c55415b8fa8a50eca3dfb40d461a641ef034ff210e18952",
+      "sha256": "04683a4fba287edb00976ddd3acdaf91bc03a84c33db1b31448b563c7b9e539a",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -173,7 +173,7 @@
       "family": "1.25",
       "host": "darwin-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.25.darwin-arm64.tar.gz",
-      "sha256": "0c0d5ab5fa5a2333060fcecde8e4cc9c66dfad37b391fe472c222dc0fbc1b06f",
+      "sha256": "1a54b10b7c0bc9ebfad8140ec01dfee3657363b615f3c8dc44f648c893d0f4f8",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -181,7 +181,7 @@
       "family": "1.25",
       "host": "linux-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.25.linux-amd64.tar.gz",
-      "sha256": "dd48a2b3917d0eebfb088dcc438a7714c5351cc7e3e6e9ec0fc4911d410238e8",
+      "sha256": "d3a19d9f325d0a1b74c7567947b4c6ce44da4487fd5cfeae94fe63d9cd65d7a6",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -189,7 +189,7 @@
       "family": "1.25",
       "host": "linux-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.25.linux-arm64.tar.gz",
-      "sha256": "70aa26f2585ab74964622239c6fe680cc6b00f8a63e0f20cd3f8be075833148a",
+      "sha256": "0e9d0fbfbcfe156a171e5bdac9ab84cf1f3e45134428fd2065998d19c4f02e9c",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -197,7 +197,7 @@
       "family": "1.26",
       "host": "darwin-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.26.darwin-amd64.tar.gz",
-      "sha256": "050cb2d16a8b8a4c3c59dc0c1a619a24586cacd1616c54bc0506521850104818",
+      "sha256": "862fbd5ce6badbec06def4f6f7485b410258656751ef21ea09802584b4b85721",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -205,7 +205,7 @@
       "family": "1.26",
       "host": "darwin-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.26.darwin-arm64.tar.gz",
-      "sha256": "7974fddf39bfa24c3d5e71968821d8676996faf6f835b21a5d49ee2b64ac41ef",
+      "sha256": "58d09658e4634ee3b8ac1b1726db8eb22462c2c6a52855418975a8e310d7b6c1",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -213,7 +213,7 @@
       "family": "1.26",
       "host": "linux-amd64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.26.linux-amd64.tar.gz",
-      "sha256": "394bf1891f09aeae357f53a6bd171f989e8561029a8f48f2337565027950c86b",
+      "sha256": "18540f356b22dbe7ececbab4db125b8f01f940e5920d75728f96fb597809745a",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
@@ -221,7 +221,7 @@
       "family": "1.26",
       "host": "linux-arm64",
       "url": "https://github.com/MetaCubeX/go/releases/download/build/go1.26.linux-arm64.tar.gz",
-      "sha256": "b6f4971243884ab4b9f4c55d366faf16afa8b59567169682c83ad0feec006678",
+      "sha256": "baf8a0bf84d37f685e79792106cf3f6162933a35a075e2c03c28c1b861086cb0",
       "executable": "go/bin/go",
       "source": "https://github.com/MetaCubeX/go/releases/tag/build"
     },
