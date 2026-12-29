@@ -216,5 +216,13 @@
   {
     "source": "Tests/Contracts/adapter/outboundgroup/smart_fallback_deadline_test.go",
     "destination": "adapter/outboundgroup/smart_fallback_deadline_test.go"
+  },
+  {
+    "source": "Tests/Contracts/component/smartexternal/primary_tcp_test.go",
+    "destination": "component/smartexternal/primary_tcp_test.go"
+  },
+  {
+    "source": "Tests/Contracts/adapter/outboundgroup/smart_primary_tcp_test.go",
+    "destination": "adapter/outboundgroup/smart_primary_tcp_test.go"
   }
 ]

@@ -1126,5 +1126,33 @@
     ],
     "test_suite": "external-rewards",
     "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
+  },
+  "0052-learn-short-primary-tcp-trials.patch": {
+    "origin_task": "01a267f5-0d7e-7dd2-8ace-699e89edd0b6",
+    "purpose": "主池 TCP 輪試按原定先行時間學習，僅對同一出口的下一次試跑提早競速。",
+    "contracts": [
+      "SC-09"
+    ],
+    "retire_when": "上游等效支援主池預算分類、依出口隔離與單次提早競速，並通過契約。",
+    "status": "implemented",
+    "watch_paths": [
+      "adapter/outboundgroup/smart_dial.go",
+      "adapter/outboundgroup/smart_external_observation.go",
+      "adapter/outboundgroup/smart_fallback.go",
+      "adapter/outboundgroup/smart_trial_dial.go",
+      "component/smartexternal/endpoint.go",
+      "component/smartexternal/endpoint_history.go",
+      "component/smartexternal/policy.go",
+      "component/smartexternal/selection.go",
+      "component/smartexternal/store.go",
+      "component/smartexternal/tcp_trial.go",
+      "component/smartexternal/wire.go"
+    ],
+    "intent": "Docs/PATCH_INTENTS.md#a52",
+    "source_tasks": [
+      "Docs/PATCH_INTENT_SOURCES.md#t39"
+    ],
+    "test_suite": "external-rewards",
+    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6"
   }
 }

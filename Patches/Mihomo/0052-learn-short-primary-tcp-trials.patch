@@ -1,0 +1,191 @@
+diff --git a/adapter/outboundgroup/smart_dial.go b/adapter/outboundgroup/smart_dial.go
+--- a/adapter/outboundgroup/smart_dial.go
++++ b/adapter/outboundgroup/smart_dial.go
+@@ -8,6 +8,7 @@
+ 	"sync/atomic"
+ 	"time"
+ 
++	"github.com/metacubex/mihomo/component/smartexternal"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/log"
+ 	"github.com/metacubex/mihomo/tunnel"
+@@ -95,8 +96,12 @@
+ 		wait := time.Until(deadline) / 2
+ 		// A slow trial may still win after alternatives start. Do not
+ 		// shorten the request deadline or the ordinary reward head start.
+-		if selection.externalDial != nil && selection.externalDial.exploration {
+-			wait = selection.externalDial.tcpWait.Limit(wait)
++		if d := selection.externalDial; d != nil && d.exploration {
++			if d.primaryTrial != nil {
++				wait = smartexternal.Default.LimitPrimaryTCPTrial(*d.primaryTrial, proxies[0].Name(), d.tcpWait, wait, time.Now())
++			} else {
++				wait = d.tcpWait.Limit(wait)
++			}
+ 		}
+ 		return proxies, []smartDialBatch{{end: 1, wait: wait}, {end: len(proxies)}}
+ 	}
+diff --git a/adapter/outboundgroup/smart_external_observation.go b/adapter/outboundgroup/smart_external_observation.go
+--- a/adapter/outboundgroup/smart_external_observation.go
++++ b/adapter/outboundgroup/smart_external_observation.go
+@@ -213,6 +213,9 @@
+ 	preferredNode := best.Name()
+ 	if view.Trial && metadata.NetWork == C.TCP {
+ 		receipt.tcpWait = smartexternal.Default.PlanTCPTrial(view, preferredNode, time.Now())
++		if s.fallback != nil && s.fallback.dialFailed && receipt.tcpWait != nil {
++			receipt.primaryTrial = &view
++		}
+ 	}
+ 	selection := smartDialSelection{proxies: ordered, asnNumber: asn, externalDial: receipt, externalReceipt: func(actual string) {
+ 		outcome := reason
+diff --git a/adapter/outboundgroup/smart_trial_dial.go b/adapter/outboundgroup/smart_trial_dial.go
+--- a/adapter/outboundgroup/smart_trial_dial.go
++++ b/adapter/outboundgroup/smart_trial_dial.go
+@@ -17,6 +17,7 @@
+ // Only the dial coordinator writes the observation. A TCP worker that is still
+ // pending when another candidate wins cannot turn that receipt into a failure.
+ type smartRewardDial struct {
++	primaryTrial                      *smartexternal.Selection
+ 	udpReply                          func(time.Time)
+ 	tcpWait                           *smartexternal.TCPTrialWait
+ 	exploration                       bool
+diff --git a/component/smartexternal/tcp_trial.go b/component/smartexternal/tcp_trial.go
+--- a/component/smartexternal/tcp_trial.go
++++ b/component/smartexternal/tcp_trial.go
+@@ -6,7 +6,14 @@
+ 	tcpTrialWindow = 30 * time.Minute
+ 	tcpTrialLimit  = 512
+ 	tcpTrialFullMS = 2000
++	primaryFloorMS = 1200
++	primaryFullMS  = 1250
++	primaryEarlyMS = 1000
+ )
++
++// The primary election receives half the request budget, then gives its
++// preferred dial half of that. Never pool this evidence with two-second races.
++var primaryTCPService = opaqueKey("tcp-trial/primary-1250/v1")
+ 
+ type tcpTrialKey struct{ service, node string }
+ type tcpTrialSample struct {
+@@ -27,8 +34,7 @@
+ 		s.trials[v.serviceKey] == v.trialScope && now.Before(s.snapshot.AsOf.Add(Lifetime))
+ }
+ 
+-// Keep the Smart group and verified exit. Legacy names stay configuration-bound.
+-// Only two-second schedules supply baseline data.
++// The regular schedule learns only from full two-second trials in this scope.
+ func (s *Store) PlanTCPTrial(v Selection, node string, now time.Time) *TCPTrialWait {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -40,15 +46,7 @@
+ 	if h == nil {
+ 		return p
+ 	}
+-	for _, sample := range h.samples {
+-		if sample.at.IsZero() || sample.at.After(now) || !now.Before(sample.at.Add(tcpTrialWindow)) {
+-			continue
+-		}
+-		p.Samples++
+-		if sample.lost {
+-			p.RaceLosses++
+-		}
+-	}
++	h.summarize(p, now)
+ 	if p.Samples < 8 || p.RaceLosses*5 < p.Samples*2 {
+ 		return p
+ 	}
+@@ -61,6 +59,49 @@
+ 		p.CapMS = 1500
+ 	}
+ 	return p
++}
++
++func (h *tcpTrialHistory) summarize(p *TCPTrialWait, now time.Time) (latestLost bool) {
++	for _, sample := range h.samples {
++		if sample.at.IsZero() || !recentSample(sample.at, now, tcpTrialWindow) {
++			continue
++		}
++		p.Samples++
++		latestLost = sample.lost
++		if sample.lost {
++			p.RaceLosses++
++		}
++	}
++	return latestLost
++}
++
++// LimitPrimaryTCPTrial is called once, after calculating the real half budget.
++// Only the narrow primary window tolerates selection overhead. A late trial
++// from a different deadline must not masquerade as a full baseline.
++func (s *Store) LimitPrimaryTCPTrial(v Selection, node string, p *TCPTrialWait, wait time.Duration, now time.Time) time.Duration {
++	if p == nil || !v.byID || wait < primaryFloorMS*time.Millisecond || wait > primaryFullMS*time.Millisecond {
++		return p.Limit(wait)
++	}
++	id := v.trialKey(node)
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if !ValidEndpointID(id) || !s.validTCPTrial(v, node, now) {
++		return p.Limit(wait)
++	}
++	*p = TCPTrialWait{BaselineMS: wait.Milliseconds(), CapMS: primaryFullMS}
++	h := s.tcpHistory[tcpTrialKey{primaryTCPService, id}]
++	if h != nil && h.summarize(p, now) && p.RaceLosses*2 >= p.Samples {
++		// Spend the single early start here, not on receipt. Concurrent
++		// dials must not all shorten on the same previous loss.
++		if h.shortened == 0 {
++			p.CapMS = primaryEarlyMS
++			h.shortened = 1
++			s.dirtyLocked()
++		} else {
++			p.Recheck = true
++		}
++	}
++	return p.Limit(wait)
+ }
+ 
+ // Limit the existing half-budget delay. The caller keeps the request deadline
+@@ -82,10 +123,19 @@
+ 	return wait
+ }
+ 
+-// Earlier competition censors the ordinary two-second result. Count neither
+-// wins nor losses on shortened schedules, and periodically sample the baseline.
++// Earlier competition censors the baseline. In either cohort, admit only
++// unshortened wins or race losses, never cancellations or transport errors.
+ func (s *Store) RecordTCPTrial(v Selection, node string, p *TCPTrialWait, reason string, now time.Time) {
+-	if p == nil || p.HeadStartMS != p.CapMS || (reason != "" && reason != "preferred_race_lost") {
++	if p == nil || (reason != "" && reason != "preferred_race_lost") {
++		return
++	}
++	k := tcpTrialKey{v.serviceKey, v.trialKey(node)}
++	if p.BaselineMS != 0 {
++		if !v.byID || !ValidEndpointID(k.node) || p.CapMS != primaryFullMS || p.BaselineMS < primaryFloorMS || p.BaselineMS > primaryFullMS || p.HeadStartMS != p.BaselineMS {
++			return
++		}
++		k.service = primaryTCPService
++	} else if p.HeadStartMS != p.CapMS {
+ 		return
+ 	}
+ 	s.mu.Lock()
+@@ -96,9 +146,8 @@
+ 	if v.byID {
+ 		s.dirtyLocked()
+ 	}
+-	k := tcpTrialKey{v.serviceKey, v.trialKey(node)}
+ 	h := s.tcpHistory[k]
+-	if p.CapMS != tcpTrialFullMS {
++	if p.BaselineMS == 0 && p.CapMS != tcpTrialFullMS {
+ 		if h != nil && h.shortened < 3 {
+ 			h.shortened++
+ 		}
+diff --git a/component/smartexternal/wire.go b/component/smartexternal/wire.go
+--- a/component/smartexternal/wire.go
++++ b/component/smartexternal/wire.go
+@@ -159,6 +159,8 @@
+ // TCPTrialWait describes the schedule chosen before dialing, not the
+ // measured time at which a fallback started.
+ type TCPTrialWait struct {
++	// BaselineMS marks a primary trial and preserves its original half budget.
++	BaselineMS  int64 `json:"baseline_ms,omitempty"`
+ 	Samples     int   `json:"samples"`
+ 	RaceLosses  int   `json:"race_losses"`
+ 	Recheck     bool  `json:"recheck"`

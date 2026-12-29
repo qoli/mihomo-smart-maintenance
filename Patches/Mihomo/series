@@ -44,3 +44,4 @@
 0049-observe-smart-fallback-stages.patch
 0050-reselect-cached-udp-on-timeout-handoff.patch
 0051-share-udp-trial-timeouts-by-endpoint.patch
+0052-learn-short-primary-tcp-trials.patch
