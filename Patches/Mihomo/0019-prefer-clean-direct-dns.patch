@@ -3,21 +3,13 @@ Subject: DIRECT 先使用乾淨 DNS，服務不可用時才查既有 direct-name
 Contracts: DNS-01 DT-01
 Retire-When: 上游提供等價的 opt-in DIRECT 乾淨解析、主備失敗／取消／快取及真實目的地契約。
 
-Rebased-On: https://github.com/vernesong/mihomo/commit/d7c67333617e162f698a1339bb0b7fc9aa7547d6
+Rebased-On: https://github.com/vernesong/mihomo/commit/ff00ee37a35b7ce981aea7c9f15a5711369cda12
 
 diff --git a/adapter/outbound/direct.go b/adapter/outbound/direct.go
-index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..f97b3842340dfdea82a1482a0ec6d278235a022d 100644
+index 57653b73d5200f2b936488bc69a240401f06607c..f3ecf6fdfbc86638daf90b61362b3fc3aed164d1 100644
 --- a/adapter/outbound/direct.go
 +++ b/adapter/outbound/direct.go
-@@ -3,6 +3,7 @@
- import (
- 	"context"
- 	"fmt"
-+	"net/netip"
- 
- 	"github.com/metacubex/mihomo/component/dialer"
- 	"github.com/metacubex/mihomo/component/loopback"
-@@ -22,6 +23,7 @@
+@@ -24,6 +24,7 @@ type DirectOption struct {
  
  // DialContext implements C.ProxyAdapter
  func (d *Direct) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
@@ -25,7 +17,7 @@ index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..f97b3842340dfdea82a1482a0ec6d278
  	if err := d.loopBack.CheckConn(metadata); err != nil {
  		return nil, err
  	}
-@@ -50,14 +52,36 @@
+@@ -67,8 +68,9 @@ func (d *Direct) ListenPacketContext(ctx context.Context, metadata *C.Metadata)
  }
  
  func (d *Direct) ResolveUDP(ctx context.Context, metadata *C.Metadata) error {
@@ -37,11 +29,10 @@ index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..f97b3842340dfdea82a1482a0ec6d278
  		if err != nil {
  			return fmt.Errorf("can't resolve ip: %w", err)
  		}
- 		metadata.DstIP = ip
- 	}
+@@ -77,6 +79,27 @@ func (d *Direct) ResolveUDP(ctx context.Context, metadata *C.Metadata) error {
  	return nil
-+}
-+
+ }
+ 
 +func (d *Direct) cleanDNSMetadata(metadata *C.Metadata) *C.Metadata {
 +	if d.Type() != C.Direct || metadata.DNSMode != C.DNSMapping || metadata.DNSMappingHost == "" {
 +		return metadata
@@ -61,9 +52,11 @@ index 1e2b2ef70c8e9c70903fa9eb11ddfa58303e4844..f97b3842340dfdea82a1482a0ec6d278
 +	target.Host = metadata.DNSMappingHost
 +	target.DstIP = netip.Addr{}
 +	return target
- }
- 
++}
++
  func (d *Direct) IsL3Protocol(metadata *C.Metadata) bool {
+ 	return true // tell DNSDialer don't send domain to DialContext, avoid lookback to DefaultResolver
+ }
 diff --git a/config/config.go b/config/config.go
 index da62bc4077ef7057900edf72c530222dd9108a1c..2c1472cc2b9c78a0367b4e4ec050ec79a05fdb68 100644
 --- a/config/config.go
@@ -95,10 +88,10 @@ index da62bc4077ef7057900edf72c530222dd9108a1c..2c1472cc2b9c78a0367b4e4ec050ec79
  
  	if len(cfg.DefaultNameserver) == 0 {
 diff --git a/constant/metadata.go b/constant/metadata.go
-index 7c9751bdf37158495ee36ef094e2f5267aee6c26..28ae1781a5055eec6c14e248abf27907bda6d9c2 100644
+index e7c7dbbe0c6c512de8737fb648a129a1b3d48a6c..ea71d4f272b24318db95e567092eb4e401758f26 100644
 --- a/constant/metadata.go
 +++ b/constant/metadata.go
-@@ -223,6 +223,8 @@ type Metadata struct {
+@@ -233,6 +233,8 @@ type Metadata struct {
  	RawDstAddr net.Addr `json:"-"`
  	// Only domain rule
  	SniffHost string `json:"sniffHost"`
@@ -107,7 +100,7 @@ index 7c9751bdf37158495ee36ef094e2f5267aee6c26..28ae1781a5055eec6c14e248abf27907
  }
  
  func (m *Metadata) RemoteAddress() string {
-@@ -286,6 +288,13 @@ func (m *Metadata) RuleHost() string {
+@@ -296,6 +298,13 @@ func (m *Metadata) RuleHost() string {
  func (m *Metadata) Pure() *Metadata {
  	if (m.DNSMode == DNSMapping || m.DNSMode == DNSHosts) && m.DstIP.IsValid() {
  		copyM := *m
@@ -263,7 +256,7 @@ index 0000000000000000000000000000000000000000..20cb4aa8a644adfb9719fb8a40a76b2d
 +	}
 +}
 diff --git a/dns/resolver.go b/dns/resolver.go
-index b8742f244cb8bde878eaaf18260ee58568eac222..45fc552be15dbf4bece3678fa9996e5f292b97e0 100644
+index eb3f356932b01824063f1a26996d4cd49943e3d9..7e94a5f22f33a350ff6e53f05f401d061b26d073 100644
 --- a/dns/resolver.go
 +++ b/dns/resolver.go
 @@ -48,9 +48,14 @@ type Resolver struct {
@@ -311,7 +304,7 @@ index b8742f244cb8bde878eaaf18260ee58568eac222..45fc552be15dbf4bece3678fa9996e5f
  }
  
  func (r *Resolver) ResetConnection() {
-@@ -473,6 +487,7 @@ type Config struct {
+@@ -480,6 +494,7 @@ type Config struct {
  	Default              []NameServer
  	ProxyServer          []NameServer
  	DirectServer         []NameServer
@@ -319,7 +312,7 @@ index b8742f244cb8bde878eaaf18260ee58568eac222..45fc552be15dbf4bece3678fa9996e5f
  	DirectFollowPolicy   bool
  	IPv6                 bool
  	IPv6Timeout          uint
-@@ -614,13 +629,19 @@ func NewResolver(config Config) (rs Resolvers) {
+@@ -621,13 +636,19 @@ func NewResolver(config Config) (rs Resolvers) {
  		}
  	}
  

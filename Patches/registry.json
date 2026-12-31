@@ -329,7 +329,7 @@
     ],
     "retire_when": "未套用此 Patch 的直接上游仍通過 50 候選冷／快取 TLS、重用 HTTP/1.1／2、主路較慢可成功、並行舊請求、固定／切換選路、期限／取消與握手釋放契約。",
     "status": "adapted",
-    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "adapted_upstream": "ff00ee37a35b7ce981aea7c9f15a5711369cda12",
     "watch_paths": [
       "adapter/outboundgroup/smart_doh.go",
       "adapter/outboundgroup/selector.go",
@@ -341,7 +341,7 @@
       "adapter/outboundgroup/smart.go",
       "tunnel/statistic/tracker.go"
     ],
-    "adaptation_evidence": "首次移植對照可取得備援 DNS，但原 TLS socket 超過查詢預算；握手租用只維持到 GotConn，取消時標記為 query cancellation，不寫節點失敗／假成功統計。race 首輪發現逾時還原 DNS ID 與背景 Pack 共用訊息；主／備援在啟動前各自複製 request。首次 hosted 矩陣發現 context.AfterFunc 不存在於固定 Go 1.20 SDK；改用直接上游已有的 common/contextutils.AfterFunc，沿用其 Go 1.20 相容實作與新版標準函式；握手契約保留取消釋放、GotConn 後串流及 stop 不等待 Close。"
+    "adaptation_evidence": "首次移植對照可取得備援 DNS，但原 TLS socket 超過查詢預算；握手租用只維持到 GotConn，取消時標記為 query cancellation，不寫節點失敗／假成功統計。race 首輪發現逾時還原 DNS ID 與背景 Pack 共用訊息；主／備援在啟動前各自複製 request。首次 hosted 矩陣發現 context.AfterFunc 不存在於固定 Go 1.20 SDK；改用直接上游已有的 common/contextutils.AfterFunc，沿用其 Go 1.20 相容實作與新版標準函式；握手契約保留取消釋放、GotConn 後串流及 stop 不等待 Close。 上游已整理 DoH 時限常數，移除重複格式變更，保留查詢級備援和上游 transport 清理。"
   },
   "0019-prefer-clean-direct-dns.patch": {
     "origin_task": "01a23401-159c-7c50-a767-3975e2ec1815",
@@ -352,7 +352,7 @@
     ],
     "retire_when": "直接上游提供等價的 opt-in DIRECT 乾淨解析、主備失敗／取消／分離快取，以及實際 TCP／UDP 與代理目的地契約。",
     "status": "new-user-authorized-behavior",
-    "adapted_upstream": "d7c67333617e162f698a1339bb0b7fc9aa7547d6",
+    "adapted_upstream": "ff00ee37a35b7ce981aea7c9f15a5711369cda12",
     "watch_paths": [
       "config/config.go",
       "hub/executor/executor.go",
@@ -367,7 +367,8 @@
     "source_tasks": [
       "Docs/PATCH_INTENT_SOURCES.md#t13"
     ],
-    "test_suite": "direct-clean"
+    "test_suite": "direct-clean",
+    "adaptation_evidence": "上游 DIRECT UDP 迴路防護已匯入 net/netip，移除重複匯入，保留防護與乾淨 DNS 主備。"
   },
   "0020-invalidate-failed-tcp-winners.patch": {
     "origin_task": "01a23cb4-45f3-7a21-afc3-2d4922534fdf",

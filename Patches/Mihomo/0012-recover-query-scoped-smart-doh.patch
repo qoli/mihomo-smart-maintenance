@@ -82,22 +82,10 @@ index 00000000..c6de7a28
 +	return s.WrapConnWithMetric(conn, p, metadata, connectTime), nil
 +}
 diff --git a/dns/doh.go b/dns/doh.go
-index b56d8ffd..05383e60 100644
+index 726207d3..c9e39ade 100644
 --- a/dns/doh.go
 +++ b/dns/doh.go
-@@ -36,9 +36,9 @@ const (
- 	// connections in HTTP transport.
- 	transportDefaultIdleConnTimeout = 5 * time.Minute
- 
--	dialTimeout        = 10 * time.Second
-+	dialTimeout = 10 * time.Second
- 
--	maxElapsedTime  = time.Second * 30
-+	maxElapsedTime = time.Second * 30
- )
- 
- var DefaultHTTPVersions = []C.HTTPVersion{C.HTTPVersion11, C.HTTPVersion2}
-@@ -131,23 +131,23 @@ func (doh *dnsOverHTTPS) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.
+@@ -132,23 +132,23 @@ func (doh *dnsOverHTTPS) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.
  	}
  
  	// Make the first attempt to send the DNS query.
@@ -125,7 +113,7 @@ index b56d8ffd..05383e60 100644
  		// If the request failed anyway, make sure we don't use this client.
  		_, resErr := doh.resetClient(ctx, err)
  
-@@ -386,12 +386,8 @@ func (doh *dnsOverHTTPS) createTransport(ctx context.Context) (t http.RoundTripp
+@@ -378,12 +378,8 @@ func (doh *dnsOverHTTPS) createTransport(ctx context.Context) (t http.RoundTripp
  	// http.Transport dials in a context detached from the request, so a dial
  	// that the query has given up on must still end on its own.
  	transport := &http.Transport{

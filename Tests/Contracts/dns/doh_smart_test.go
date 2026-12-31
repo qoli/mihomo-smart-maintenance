@@ -19,6 +19,7 @@ import (
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outbound"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	"github.com/metacubex/mihomo/common/httputils"
 	"github.com/metacubex/mihomo/component/profile/cachefile"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
@@ -289,12 +290,10 @@ func TestSmartDoHWireRecovery(t *testing.T) {
 			case "cold-tls-h2":
 				f.tlsSilent.Store(true)
 			case "connect-silent":
-				old.CloseIdleConnections()
-				old.Transport.(*http.Transport).CloseHttp2Connections()
+				httputils.CloseTransport(old.Transport)
 				f.connectSilent.Store(true)
 			case "cached-tls-h2":
-				old.CloseIdleConnections()
-				old.Transport.(*http.Transport).CloseHttp2Connections()
+				httputils.CloseTransport(old.Transport)
 				f.tlsSilent.Store(true)
 			case "primary-wins":
 				f.primaryWins.Store(true)
